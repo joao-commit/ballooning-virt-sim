@@ -38,6 +38,7 @@ class MetricsCollector:
         total_reclaimed_gb: float,
         inflation_ops: int,
         deflation_ops: int,
+        allocation_ops: int,
     ) -> None:
         """Registra as metricas de um ciclo.
 
@@ -48,6 +49,7 @@ class MetricsCollector:
             total_reclaimed_gb: Memoria total recuperada pelos baloes (GB).
             inflation_ops: Numero de operacoes de inflacao no ciclo.
             deflation_ops: Numero de operacoes de deflacao no ciclo.
+            allocation_ops: Numero de operacoes de alocacao de backing no ciclo.
         """
         total_backed = sum(v.backed_memory_gb for v in vms)
         total_demand = sum(v.current_demand_gb for v in vms)
@@ -79,6 +81,7 @@ class MetricsCollector:
             "service_rate": service_rate,
             "inflation_ops": inflation_ops,
             "deflation_ops": deflation_ops,
+            "allocation_ops": allocation_ops,
             "per_vm": per_vm,
         }
         self.cycle_records.append(record)
@@ -105,6 +108,9 @@ class MetricsCollector:
             ),
             "total_deflation_ops": sum(
                 r["deflation_ops"] for r in self.cycle_records
+            ),
+            "total_allocation_ops": sum(
+                r["allocation_ops"] for r in self.cycle_records
             ),
             "initial_service_rate": first["service_rate"],
         }

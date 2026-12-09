@@ -16,7 +16,6 @@ import os
 import sys
 from typing import Any, Dict, List
 
-from src.hypervisor import Hypervisor
 from src.metrics import MetricsCollector
 from src.simulator import Simulator
 
@@ -199,7 +198,7 @@ def run_scenario(scenario_name: str) -> None:
                 f"{rec['total_unmet_gb']:.2f}",
                 f"{rec['service_rate'] * 100:.1f}%",
                 str(rec["inflation_ops"]),
-                str(rec["deflation_ops"]),
+                str(rec["allocation_ops"]),
             ]
         )
     print(
@@ -214,23 +213,21 @@ def run_scenario(scenario_name: str) -> None:
                 "Nao Atendida (GB)",
                 "Taxa Atendimento",
                 "Inflacoes",
-                "DeflacOes",
+                "Alocacoes",
             ],
             cycle_rows,
         )
     )
 
     # ---- Operacoes realizadas pelo hipervisor ----
-    print_header("Operacoes Realizadas pelo Hipervisor (Com Ballooning)")
-    # Re-executar para capturar o log de operacoes ciclo a ciclo
-    # (o Simulator ja executa internamente; aqui mostramos resumo por ciclo)
+    print_header("Operacoes Realizadas pelo Hipervisor (Com Memory Ballooning)")
     for rec in with_b.cycle_records:
         infl = rec["inflation_ops"]
-        defl = rec["deflation_ops"]
-        if infl > 0 or defl > 0:
+        aloc = rec["allocation_ops"]
+        if infl > 0 or aloc > 0:
             print(
                 f"Ciclo {rec['cycle']}: {infl} inflacao(oes), "
-                f"{defl} deflacao(oes)"
+                f"{aloc} alocacao(oes) de backing"
             )
         else:
             print(f"Ciclo {rec['cycle']}: sem operacoes de ballooning")
@@ -289,7 +286,12 @@ def run_scenario(scenario_name: str) -> None:
             "0",
         ],
         [
-            "Operacoes de deflacao",
+            "Operacoes de alocacao de backing",
+            str(w_summary.get("total_allocation_ops", 0)),
+            "0",
+        ],
+        [
+            "Operacoes de deflacao (balao proprio)",
             str(w_summary.get("total_deflation_ops", 0)),
             "0",
         ],

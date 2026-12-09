@@ -27,8 +27,11 @@ identificados e o hipervisor decide quais balões inflar ou desinflar.
 
 1. **Atualização da demanda**: cada VM recebe sua demanda do cenário.
 2. **Identificação de déficits**: o hipervisor identifica VMs com demanda maior que o backing.
-3. **Gerenciamento do hipervisor**: infla balões de doadores e desinfla balões de necessitados.
-4. **Atualização do ballooning**: as operações de inflação/deflação são aplicadas.
+3. **Gerenciamento do hipervisor**: infla balões de doadores e aloca
+   backing físico livre do host às VMs necessitadas (operação distinta da
+   deflação do balão).
+4. **Atualização do ballooning**: as operações de inflação e alocação são
+   aplicadas.
 5. **Registro de estado**: o estado de todas as VMs é gravado.
 6. **Registro de métricas**: as métricas do ciclo são coletadas.
 

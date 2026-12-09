@@ -120,9 +120,11 @@ class Simulator:
                 # Sem ballooning: mantem backing inicial, sem operacoes.
                 result = {
                     "inflated_total_gb": 0.0,
+                    "allocated_total_gb": 0.0,
                     "deflated_total_gb": 0.0,
                     "inflation_ops": 0,
                     "deflation_ops": 0,
+                    "allocation_ops": 0,
                     "operations": [],
                 }
 
@@ -140,6 +142,7 @@ class Simulator:
                 total_reclaimed_gb=total_reclaimed,
                 inflation_ops=result["inflation_ops"],
                 deflation_ops=result["deflation_ops"],
+                allocation_ops=result["allocation_ops"],
             )
 
         return metrics

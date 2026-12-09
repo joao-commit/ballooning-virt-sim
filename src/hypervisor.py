@@ -55,18 +55,44 @@ class Hypervisor:
         self.drivers: Dict[str, BalloonDriver] = {}
         self.inflation_ops_total: int = 0
         self.deflation_ops_total: int = 0
+        self.allocation_ops_total: int = 0
+
+    def _find_vm(self, vm_id: str) -> VirtualMachine:
+        """Localiza uma VM pelo id.
+
+        Raises:
+            ValueError: Se nenhuma VM com o id informado estiver registrada.
+        """
+        for vm in self.vms:
+            if vm.id == vm_id:
+                return vm
+        raise ValueError(f"VM com id '{vm_id}' nao esta registrada.")
 
     def register_vm(self, vm: VirtualMachine) -> None:
         """Registra uma VM no hipervisor.
+
+        Rejeita o registro se a soma do backing de todas as VMs (incluindo a
+        nova) mais a reserva do host exceder a RAM fisica total.
 
         Args:
             vm: Instancia da VM a ser registrada.
 
         Raises:
-            ValueError: Se ja existir uma VM com o mesmo id.
+            ValueError: Se ja existir uma VM com o mesmo id ou se o registro
+                violar a restricao fisica de memoria do host.
         """
         if any(v.id == vm.id for v in self.vms):
             raise ValueError(f"VM com id '{vm.id}' ja registrada.")
+
+        prospective_total = sum(v.backed_memory_gb for v in self.vms) + vm.backed_memory_gb
+        if prospective_total + self.host_reservation_gb > self.total_ram_gb + 1e-9:
+            raise ValueError(
+                "Registro rejeitado: backing das VMs ("
+                f"{prospective_total:.2f}GB) mais reserva do host ("
+                f"{self.host_reservation_gb:.2f}GB) excede a RAM fisica total ("
+                f"{self.total_ram_gb:.2f}GB)."
+            )
+
         self.vms.append(vm)
         self.drivers[vm.id] = BalloonDriver(vm)
 
@@ -76,12 +102,47 @@ class Hypervisor:
         Calculado como:
             total_ram - host_reservation - sum(backed_de_todas_as_VMs)
 
-        Returns:
-            Memoria livre disponivel em GB (sempre >= 0).
+        Retorna o valor bruto, podendo ser negativo quando a restricao
+        fisica esta violada (nao esconde a violação retornando zero).
         """
         used_by_vms = sum(v.backed_memory_gb for v in self.vms)
-        free = self.total_ram_gb - self.host_reservation_gb - used_by_vms
-        return max(0.0, free)
+        return self.total_ram_gb - self.host_reservation_gb - used_by_vms
+
+    def allocate_backing(self, vm_id: str, amount_gb: float) -> float:
+        """Aloca backing físico livre do host a uma VM.
+
+        Operacao distinta da deflacao do balao: nao toca em
+        reclaimed_by_balloon_gb da VM. Respeita o limite configurado da
+        VM e a memoria fisica livre do host.
+
+        Args:
+            vm_id: Identificador da VM beneficiada.
+            amount_gb: Quantidade a alocar em GB. Deve ser >= 0.
+
+        Returns:
+            Quantidade efetivamente alocada em GB.
+
+        Raises:
+            ValueError: Se a VM nao existir ou amount_gb for negativo.
+        """
+        if amount_gb < 0:
+            raise ValueError("Quantidade de alocacao nao pode ser negativa.")
+        if amount_gb == 0.0:
+            return 0.0
+
+        vm = self._find_vm(vm_id)
+        host_free = self.host_free_memory_gb()
+        if host_free <= 0:
+            return 0.0
+
+        headroom = vm.configured_memory_gb - vm.backed_memory_gb
+        actual = max(0.0, min(amount_gb, headroom, host_free))
+
+        if actual > 0.0:
+            vm.backed_memory_gb += actual
+            self.validate_physical_constraint()
+
+        return actual
 
     def validate_physical_constraint(self) -> None:
         """Garante que backed + reserva nao exceda a RAM fisica total.
@@ -138,17 +199,18 @@ class Hypervisor:
         """Executa a redistribuicao de backing fisico entre VMs via ballooning.
 
         Fase 1: Infla baloes de VMs doadoras para liberar memoria ao host.
-        Fase 2: Desinfla baloes de VMs necessitadas para alocar memoria
-        do host livre.
+        Fase 2: Aloca backing fisico livre do host a VMs necessitadas (operacao
+        distinta da deflacao do balao).
 
         Nao recupera memoria necessaria para a demanda da VM doadora.
 
         Returns:
             Dicionario com:
                 - inflated_total_gb: memoria liberada pelos doadores (GB).
-                - deflated_total_gb: memoria alocada as necessitadas (GB).
+                - allocated_total_gb: memoria alocada as necessitadas (GB).
                 - inflation_ops: numero de operacoes de inflacao.
-                - deflation_ops: numero de operacoes de deflacao.
+                - deflation_ops: numero de operacoes de deflacao (balao proprio).
+                - allocation_ops: numero de operacoes de alocacao de backing.
                 - operations: lista de strings descrevendo cada operacao.
         """
         ops_log: List[str] = []
@@ -160,7 +222,7 @@ class Hypervisor:
         total_donor_capacity = sum(capacity for _, capacity in donors)
 
         # Quanto liberar dos doadores, limitado ao necessario e ao disponível.
-        to_free = min(total_needed, host_free + total_donor_capacity)
+        to_free = max(0.0, min(total_needed, host_free + total_donor_capacity))
 
         # Fase 1: Inflacao dos doadores (libera memoria ao host).
         freed = 0.0
@@ -181,30 +243,33 @@ class Hypervisor:
         # Recalcula a memoria livre do host apos a inflacao.
         host_free = self.host_free_memory_gb()
 
-        # Fase 2: Deflacao das necessitadas (aloca memoria do host).
-        deflated = 0.0
-        deflation_ops = 0
+        # Fase 2: Alocacao de backing livre do host as necessitadas.
+        # Nao e deflacao do balao destas VMs; e alocacao direta de memoria
+        # fisica livre do host, respeitando o limite configurado de cada VM.
+        allocated = 0.0
+        allocation_ops = 0
         for vm, deficit in needy:
             if host_free <= 0:
                 break
-            to_deflate = min(deficit, host_free)
-            driver = self.drivers[vm.id]
-            actual = driver.deflate(to_deflate)
+            to_allocate = min(deficit, host_free)
+            actual = self.allocate_backing(vm.id, to_allocate)
             host_free -= actual
-            deflated += actual
+            allocated += actual
             if actual > 0:
-                deflation_ops += 1
-                ops_log.append(f"DEFLATE {vm.id} -{actual:.2f}GB")
+                allocation_ops += 1
+                ops_log.append(f"ALLOCATE {vm.id} +{actual:.2f}GB")
 
-        self.deflation_ops_total += deflation_ops
+        self.allocation_ops_total += allocation_ops
 
         self.validate_physical_constraint()
 
         return {
             "inflated_total_gb": freed,
-            "deflated_total_gb": deflated,
+            "allocated_total_gb": allocated,
+            "deflated_total_gb": 0.0,
             "inflation_ops": inflation_ops,
-            "deflation_ops": deflation_ops,
+            "deflation_ops": 0,
+            "allocation_ops": allocation_ops,
             "operations": ops_log,
         }
 

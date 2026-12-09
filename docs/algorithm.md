@@ -9,9 +9,11 @@ Em cada ciclo, após a atualização da demanda das VMs, o hipervisor
 executa duas fases:
 
 1. **Inflação de doadores**: VMs com excedente de backing têm seus
-   balões inflados, liberando memória de volta ao host.
-2. **Deflação de necessitadas**: VMs com déficit de backing têm seus
-   balões desinflados, recebendo memória do host livre.
+   balões inflados, doando memória de volta ao pool livre do host.
+2. **Alocação de backing às necessitadas**: VMs com déficit de backing
+   recebem memória física livre do host. Esta é uma operação distinta da
+   deflação do balão; não representa desinflação do balão da própria
+   VM necessitada.
 
 O driver de balão apenas executa as operações solicitadas; a decisão
 de quem doa e quem recebe cabe exclusivamente ao hipervisor.
@@ -43,13 +45,13 @@ VMs com `reclaimable > 0` são doadoras. São ordenadas por
 recoverable decrescente. Em caso de empate, usa-se o identificador da
 VM como critério de desempate.
 
-### Passo 3 - Calcular quanto liberar
+### Passo 3 - Calcular quanto liberar dos doadores
 
 ```
 total_necessario = soma dos déficits de todas as VMs necessitadas
-livre_host = memoria livre do host
+livre_host = memoria livre do host (valor bruto, pode ser negativo)
 capacidade_doadores = soma do reclaimable de todas as VMs doadoras
-a_liberar = min(total_necessario, livre_host + capacidade_doadores)
+a_liberar = max(0, min(total_necessario, livre_host + capacidade_doadores))
 ```
 
 Apenas o necessário é liberado dos doadores, limitando-se ao que pode
@@ -66,16 +68,25 @@ quantidade entre:
 A inflação reduz o `backed_memory` da doadora e aumenta seu
 `reclaimed_by_balloon`, aumentando a memória livre do host.
 
-### Passo 5 - Deflação das necessitadas
+### Passo 5 - Alocação de backing às necessitadas
 
-Para cada necessitada (na ordem definida), desinfla-se o balão pela
-menor quantidade entre:
+Para cada necessitada (na ordem definida), aloca-se backing físico
+livre do host pela menor quantidade entre:
 
 - seu déficit, e
 - a memória livre do host disponível no momento.
 
-A deflação aumenta o `backed_memory` da necessitada e diminui seu
-`reclaimed_by_balloon`, consumindo a memória livre do host.
+A alocação aumenta o `backed_memory` da necessitada e consome a
+memória livre do host. **Não altera o `reclaimed_by_balloon` da
+VM**, pois não se trata de desinflação do seu próprio balão.
+
+## Operações do driver de balão
+
+- `inflate(X)`: reduz o backing da VM e aumenta sua memória recuperada
+  pelo balão. Limitado pelo mínimo operacional (`backed - min_memory`).
+- `deflate(X)`: devolve somente memória previamente doada pela própria
+  VM (`reclaimed_by_balloon_gb`), limitada também pelo espaço até o
+  limite configurado. Nunca representa alocação de memória de outra VM.
 
 ## Propriedades
 
@@ -87,4 +98,5 @@ A deflação aumenta o `backed_memory` da necessitada e diminui seu
   respeita `backed - current_demand`, preservando o necessário à
   demanda da VM doadora.
 - **Restrição física respeitada**: a soma dos backings mais a reserva
-  do host nunca excede a RAM física total.
+  do host nunca excede a RAM física total. O registro de uma VM que
+  violasse essa restrição é rejeitado.

@@ -70,11 +70,12 @@ class BalloonDriver:
         return actual
 
     def deflate(self, amount_gb: float) -> float:
-        """Desinfla o balao, aumentando o backing fisico da VM.
+        """Desinfla o balao, devolvendo memoria previamente doada por esta mesma VM.
 
-        A memoria e alocada do pool livre do host. Respeita o limite de
-        memoria configurada e nao devolve mais do que foi previamente
-        recuperado pelo balao.
+        A devolucao e limitada apenas a quantidade que esta VM ja doou via
+        inflacao (reclaimed_by_balloon_gb) e ao espaco disponivel ate o
+        limite configurado (headroom). Nao representa alocacao de memoria
+        de outra VM nem do pool livre do host.
 
         Args:
             amount_gb: Quantidade a desinflar em GB. Deve ser >= 0.
@@ -90,23 +91,14 @@ class BalloonDriver:
         if amount_gb == 0.0:
             return 0.0
 
-        # Limite superior: nao exceder a memoria configurada da VM (headroom).
-        # A disponibilidade fisica do host e verificada pelo hipervisor antes
-        # de solicitar a deflacao.
         headroom = self.vm.configured_memory_gb - self.vm.backed_memory_gb
-        actual = min(amount_gb, headroom)
-        actual = max(0.0, actual)
+        max_deflatable = min(self.vm.reclaimed_by_balloon_gb, headroom)
+        actual = max(0.0, min(amount_gb, max_deflatable))
 
         if actual > 0.0:
             self.vm.backed_memory_gb += actual
-            # Reduz a divida de balao desta VM (memoria ja doada), sem ficar negativa.
-            # Memoria recebida do host que excede a doacao propria nao afeta o reclaimed.
-            self.vm.reclaimed_by_balloon_gb = max(
-                0.0, self.vm.reclaimed_by_balloon_gb - actual
-            )
-            self.inflated_amount_gb = max(
-                0.0, self.inflated_amount_gb - actual
-            )
+            self.vm.reclaimed_by_balloon_gb -= actual
+            self.inflated_amount_gb -= actual
             self.deflation_ops += 1
 
         return actual
