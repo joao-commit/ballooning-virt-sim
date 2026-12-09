@@ -1,0 +1,29 @@
+{
+  "name": "overload",
+  "description": "Cenário de sobrecarga: demanda total excede a memoria fisica disponível.",
+  "cycles": 5,
+  "host": {
+    "total_ram_gb": 16.0,
+    "host_reservation_gb": 4.0
+  },
+  "vms": [
+    {
+      "id": "vm-1",
+      "name": "VM de Carga Alta 1",
+      "configured_memory_gb": 8.0,
+      "min_memory_gb": 2.0,
+      "initial_backed_gb": 6.0
+    },
+    {
+      "id": "vm-2",
+      "name": "VM de Carga Alta 2",
+      "configured_memory_gb": 8.0,
+      "min_memory_gb": 2.0,
+      "initial_backed_gb": 6.0
+    }
+  ],
+  "demand_schedule": {
+    "vm-1": [7.0, 8.0, 8.0, 8.0, 8.0],
+    "vm-2": [7.0, 8.0, 8.0, 8.0, 8.0]
+  }
+}
