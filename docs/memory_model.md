@@ -14,8 +14,8 @@ O modelo distingue claramente três grandezas por máquina virtual (VM). Essa di
 | Conceito | Símbolo | Significado | Restrição |
 |---|---|---|---|
 | **Memória configurada** | `C_i` | Quantidade máxima de memória que o sistema operacional convidado (guest) acredita possuir. É o teto de alocação interna da VM. | `0 <= B_i + L_i <= C_i` |
-| **Memória respaldada (backing)** | `B_i` | Páginas de memória física do host atualmente alocadas/mapeadas para a VM `i`. É a memória física que sustenta a VM. | `0 <= B_i <= C_i` |
-| **Memória disponível para aplicações** | `E_i` | Parte da memória respaldada que o guest pode entregar às aplicações. Páginas alocadas ao driver de balão não estão disponíveis. | `E_i = B_i` (veja seção 3) |
+| **Memória respaldada (backing)** | `B_i` | Memória física do host atualmente alocada/mapeada para a VM `i`. É a memória física que o host disponibiliza à VM e que sustenta suas páginas. Não é, necessariamente, a memória livre das aplicações convidadas. | `0 <= B_i <= C_i` |
+| **Memória disponível para aplicações** | `E_i` | Parte do backing que o guest pode entregar às aplicações. Páginas alocadas ao driver de balão já tiveram o backing físico retirado (foram recuperadas) e, portanto, não contam em `B_i` nem estão disponíveis para aplicações. | `E_i = B_i` (veja seção 3) |
 
 > **Regra de ouro:** o hipervisor **não transfere memória diretamente de uma VM para outra**. O que ocorre é: o hipervisor recupera páginas físicas de uma VM doadora (elas tornam-se memória livre do host) e, em seguida, usa essa memória livre do host para respaldar páginas de uma VM necessitada que já possui capacidade configurada (`C_i`) disponível.
 
@@ -29,9 +29,9 @@ Cada VM `i` é modelada pelos seguintes atributos de estado:
 |---|---|---|---|
 | Identificador | `id` | string | `VM1`, `VM2`, `VM3` |
 | Memória configurada | `C_i` | GB (constante) | Teto da VM; não muda durante a execução |
-| Memória respaldada | `B_i` | GB | Páginas físicas do host alocadas à VM |
-| Demanda das aplicações | `D_i` | GB | Memória que as aplicações dentro do guest solicitam no ciclo atual |
-| Tamanho do balão | `L_i` | GB | Memória alocada pelo driver de balão dentro do guest; indisponível para aplicações e sem backing físico após recuperação |
+| Memória respaldada | `B_i` | GB | Páginas físicas do host alocadas à VM. Representa a memória física que o host disponibiliza à VM; não é a memória livre das aplicações do guest. |
+| Demanda das aplicações | `D_i` | GB | Memória que as aplicações dentro do guest solicitam no ciclo atual. Aproximação didática: trata-se de um valor agregado (em GB) que representa o quanto as aplicações gostariam de ter respaldado; o guest é modelado como um único consumidor de memória. |
+| Tamanho do balão | `L_i` | GB | Memória alocada pelo driver de balão dentro do guest; indisponível para aplicações e sem backing físico após recuperação. |
 
 Variável global do host:
 
@@ -63,6 +63,14 @@ Grandezas derivadas por VM:
 * **Espaço configurado livre (capacidade de receber backing):** `Esp_i = C_i - B_i`
 * **Déficit atendível (candidata a necessitada):** `Nec_i = max(0, min(D_i, C_i) - B_i)`
   *A demanda só pode ser atendida até o teto configurado `C_i`; além disso só com reconfiguração da VM (fora do escopo do balão).*
+
+### 3.5 Observações sobre a contabilidade e a aproximação didática
+
+**Backing não é memória livre das aplicações.** `B_i` é a memória física do host disponibilizada à VM, e não a quantidade de memória que as aplicações convidadas efetivamente têm livre para usar. Quando o balão é inflado, o driver de balão aloca páginas dentro do guest, mas essas páginas perdem o backing físico (são recuperadas pelo hipervisor). Assim, `L_i` não consome backing físico: ao contrário, a inflação *libera* backing físico (reduz `B_i` e aumenta `H`). Toda memória respaldada remanescente (`B_i`) está disponível para aplicações, por isso `E_i = B_i`.
+
+**Aproximação didática da demanda.** `D_i` é modelada como um valor agregado (em GB) que representa o quanto as aplicações dentro do guest gostariam de ter respaldado no ciclo atual. O simulador não modela processos individuais, alocação de páginas dentro do guest, swap ou paginação do guest; considera apenas o total de memória física que o host deve respaldar para cada VM.
+
+**Sem dupla contagem.** O backing físico de uma página é contado em exatamente um lugar: ou em `B_i` de alguma VM (ainda respaldando a VM) ou em `H` (memória livre do host, já recuperada). Quando o balão infla, `delta` sai de `B_vm` e entra em `H` — não é somado em ambos. Quando o balão desinfla, `delta` sai de `H` e entra em `B_vm` — novamente, não é somado em ambos. A soma `soma(B_i) + H` é sempre igual a `BACKING_MAX`, garantindo que nenhuma página física seja contada duas vezes.
 
 ---
 

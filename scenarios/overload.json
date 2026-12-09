@@ -24,7 +24,11 @@
     "respaldada_final_gb": { "VM1": 4, "VM2": 6, "VM3": 4 },
     "host_livre_final_gb": 0,
     "demanda_nao_atendida_total_gb": 4,
+    "demanda_nao_atendida_detalhe_gb": {
+      "acima_do_configurado_gb": 2,
+      "nao_atendido_por_capacidade_fisica_gb": 2
+    },
     "taxa_atendimento": 0.7777777777777778,
-    "observacao": "Teto fisico: somente 14 GB podem estar respaldados. A soma das demandas e 18 GB, logo pelo menos 4 GB ficarao nao atendidos independentemente do balão. O ballooning nao cria memoria fisica; apenas a redistribui."
+    "observacao": "Teto fisico: somente 14 GB podem estar respaldados. A soma das demandas e 18 GB, logo pelo menos 4 GB ficarao nao atendidos independentemente do balao. Detalhamento: VM3 demanda 6 GB com configuracao de 4 GB (2 GB acima do configurado, nao atendivel por definicao); VM1 demanda 6 GB (dentro da configuracao) com apenas 4 GB respaldados (2 GB nao atendidos por falta de capacidade fisica, H=0 e sem doadoras com superavit). O ballooning nao cria memoria fisica; apenas a redistribui."
   }
 }

@@ -96,6 +96,28 @@ Uma VM pode ser doadora em um ciclo e necessitada no próximo (cenário dinâmic
 3. Deflação bloqueada porque `H = 0`.
 4. `soma(D_i) > BACKING_MAX`: mesmo esgotando todo o superávit, parte da demanda permanece não atendida (limitação física — cenário de sobrecarga).
 
+### 1.10 Diferença entre as quatro operações do balão
+
+O modelo trabalha com quatro operações distintas, que não devem ser confundidas:
+
+| Operação | O que acontece | Quem executa | Efeito em `B`, `L`, `H` |
+|---|---|---|---|
+| **Inflação do balão** (`inflar`) | O driver de balão da VM doadora aloca páginas para o balão; o hipervisor **recupera** o backing físico dessas páginas, tornando-as memória livre do host. | Hipervisor + driver da VM doadora | `B_vm -= delta`, `L_vm += delta`, `H += delta` |
+| **Deflação do balão** (`deflar`) | O hipervisor **devolve** backing físico a uma VM que tinha balão inflado; o driver desaloca páginas do balão. Limitado pela memória física livre do host (`H`). | Hipervisor + driver da VM | `B_vm += delta`, `L_vm -= delta`, `H -= delta` |
+| **Recuperação de backing físico** | É o efeito colateral da inflação: o hipervisor reassume páginas físicas que estavam respaldando páginas do balão da VM doadora. Essa memória passa a ser `H`. | Hipervisor | `H += delta` (ocorre dentro de `inflar`) |
+| **Alocação de backing físico** | O backing recuperado (agora em `H`) é atribuído a uma VM necessitada, até o limite da memória configurada e respeitando `B_vm + L_vm <= C_vm`. Não há transferência direta VM→VM: o fluxo é `VM doadora → hipervisor (H) → VM necessitada`. | Hipervisor | `B_vm += delta`, `H -= delta` |
+
+**Nota importante:** recuperação e alocação são etapas separadas. A recuperação acontece na inflação (a doadora solta páginas em `H`); a alocação acontece depois, direcionando páginas de `H` para a necessitada. Entre as duas, a memória pode ficar brevemente em `H`.
+
+### 1.11 Política de prioridade
+
+Quando há simultaneamente VMs necessitadas (déficit) e VMs com balão inflado que poderiam ser desinfladas:
+
+1. **Prioridade 1 — atender VMs necessitadas.** Enquanto houver memória física livre (`H`) ou superávit recuperável em doadoras, o algoritmo first recupera backing (infla doadoras) e aloca para necessárias. Só depois considera desinflação.
+2. **Prioridade 2 — devolver backing a VMs com balão inflado.** A desinflação só ocorre quando a VM com balão inflado ainda tem demanda não atendida (`D_i > B_i`) **e** há memória física livre (`H > 0`). A desinflação nunca é feita apenas para "limpar" o balão; ela é feita para aliviar uma demanda não atendida da própria VM, limitada por `H`.
+
+Em resumo: atender a demanda não atendida de qualquer VM tem prioridade sobre devolver backing a uma VM que já tem sua demanda atendida.
+
 ---
 
 ## 2. Pseudocódigo do algoritmo de gerenciamento
@@ -162,7 +184,10 @@ PROCEDIMENTO ciclo(demandas: dicionario id -> GB):
     # Etapa 4/5: usar memoria livre do host primeiro (alocacao direta, sem balao)
     ordenar necessitadas por deficit_atendivel decrescente
     para cada vm em necessitadas:
-        delta = min(vm.D - vm.B, vm.C - vm.B, H)
+        # Limite: a VM nao pode exceder B + L <= C. O espaco real para receber
+        # backing e C - B - L (quando L > 0, parte do configurado ja esta ocupada pelo balao).
+        espaco_real = vm.C - vm.B - vm.L
+        delta = min(vm.D - vm.B, vm.C - vm.B, espaco_real, H)
         se delta > 0:
             vm.B <- vm.B + delta
             H    <- H - delta
@@ -187,10 +212,13 @@ PROCEDIMENTO ciclo(demandas: dicionario id -> GB):
         # Solicitar inflacao do balao na VM doadora (recuperacao de memoria fisica)
         inflar(d, delta)                                          # H aumenta em delta
 
-        # Disponibilizar o backing recuperado para a VM necessitada
-        alocar = min(delta, H, delta_necess)
-        v.B <- v.B + alocar
-        H   <- H - alocar
+        # Disponibilizar o backing recuperado para a VM necessitada.
+        # Limite: a VM nao pode exceder B + L <= C (espaco real = C - B - L).
+        espaco_real = v.C - v.B - v.L
+        alocar = min(delta, H, delta_necess, espaco_real)
+        se alocar > 0:
+            v.B <- v.B + alocar
+            H   <- H - alocar
 
     # Etapa 6: deflacao quando apropriado
     # Politica adotada: devolver memoria fisica a VMs que tem balao inflado
@@ -250,6 +278,93 @@ Verificacoes: soma(B)=14 = BACKING_MAX ✓; B_i <= C_i ✓ (5<=6, 5<=6, 4<=4); B
 * Memória recuperada pelo balão: 1 GB.
 * Demanda não atendida total: 0 GB.
 * Taxa de atendimento: (5+2+3)/(5+2+3) = 100%.
+
+---
+
+### 3.1 Rastreamento numérico completo — Cenario B (dinamico)
+
+**Parametros do host:** `RAM_TOTAL = 16`, `RESERVA_HOST = 2`, `BACKING_MAX = 14`.
+
+**Estado inicial (ciclo 0):**
+
+| VM | C | B | D | L | NA | S | Nec | Esp |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| VM1 | 6 | 4 | 5 | 0 | 1 | 0 | 1 | 2 |
+| VM2 | 6 | 6 | 2 | 0 | 0 | 4 | 0 | 0 |
+| VM3 | 4 | 4 | 3 | 0 | 0 | 1 | 0 | 0 |
+
+`H = 14 - (4+6+4) = 0`
+
+**Ciclo 1 (demandas: VM1=5, VM2=2, VM3=3):**
+
+| Etapa | VM1 (B,L;D) | VM2 (B,L;D) | VM3 (B,L;D) | H | Observação |
+|---|---|---|---|---|---|
+| Início | (4,0;5) | (6,0;2) | (4,0;3) | 0 | VM1 Nec=1; VM2 S=4 (doadora); VM3 S=1 (doadora) |
+| inflar(VM2,1) | (4,0;5) | (5,1;2) | (4,0;3) | 1 | Recupera 1 GB de VM2 (S2=4 >= 1; B2=5 >= D2=2 ✓) |
+| alocar p/ VM1 | (5,0;5) | (5,1;2) | (4,0;3) | 0 | VM1 atendida (B1=5 = D1=5) |
+
+**Resultado do ciclo 1:**
+```
+VM1: B=5  L=0  D=5  NA=0
+VM2: B=5  L=1  D=2  NA=0   (S2 = 5-2 = 3)
+VM3: B=4  L=0  D=3  NA=0   (S3 = 4-3 = 1)
+H = 0
+Verificacoes: soma(B)=14=BACKING_MAX ✓; B_i<=C_i ✓; B_i+L_i<=C_i ✓ (5+0<=6, 5+1<=6, 4+0<=4)
+NA total = 0
+```
+Operacoes: 1 inflacao (VM2, 1 GB); 0 deflacoes. Memoria recuperada: 1 GB.
+
+**Ciclo 2 (demandas: VM1=3, VM2=6, VM3=3):**
+
+| Etapa | VM1 (B,L;D) | VM2 (B,L;D) | VM3 (B,L;D) | H | Observação |
+|---|---|---|---|---|---|
+| Início | (5,0;3) | (5,1;6) | (4,0;3) | 0 | VM1 S=2 (doadora); VM2 NA=1, Nec=1, B2+L2=6=C; VM3 S=1 (doadora) |
+| inflar(VM1,1) | (4,1;3) | (5,1;6) | (4,0;3) | 1 | VM1 doa 1 GB (S1=5-3=2 >= 1; B1=4 >= D1=3 ✓) |
+| alocar p/ VM2 | (4,1;3) | (5,1;6) | (4,0;3) | 1 | Bloqueada: espaco_real = C2-B2-L2 = 6-5-1 = 0 (VM2 no limite B+L=C) |
+| deflar(VM2,1) | (4,1;3) | (6,0;6) | (4,0;3) | 0 | VM2 desinfla 1 GB, limitado por H=1 (D2=6 > B2=5 ✓) |
+
+**Resultado do ciclo 2:**
+```
+VM1: B=4  L=1  D=3  NA=0   (S1 = 4-3 = 1)
+VM2: B=6  L=0  D=6  NA=0   (S2 = 6-6 = 0)
+VM3: B=4  L=0  D=3  NA=0   (S3 = 4-3 = 1)
+H = 0
+Verificacoes: soma(B)=14=BACKING_MAX ✓; B_i<=C_i ✓; B_i+L_i<=C_i ✓ (4+1<=6, 6+0<=6, 4+0<=4)
+NA total = 0
+```
+Operacoes: 1 inflacao (VM1, 1 GB); 1 deflacao (VM2, 1 GB, limitada por H=1). A deflacao do balao da propria VM doadora (VM2) atende sua demanda elevada.
+
+**Ciclo 3 (demandas: VM1=5, VM2=2, VM3=3):**
+
+| Etapa | VM1 (B,L;D) | VM2 (B,L;D) | VM3 (B,L;D) | H | Observação |
+|---|---|---|---|---|---|
+| Início | (4,1;5) | (6,0;2) | (4,0;3) | 0 | VM1 NA=1, Nec=1 (ja tem L=1); VM2 S=4 (doadora); VM3 S=1 (doadora) |
+| inflar(VM2,1) | (4,1;5) | (5,1;2) | (4,0;3) | 1 | VM2 doa 1 GB (S2=6-2=4 >= 1; B2=5 >= D2=2 ✓) |
+| alocar p/ VM1 | (5,1;5) | (5,1;2) | (4,0;3) | 0 | espaco_real = C1-B1-L1 = 6-4-1 = 1; alocar = min(1,1,1,1) = 1 |
+
+**Resultado do ciclo 3:**
+```
+VM1: B=5  L=1  D=5  NA=0   (S1 = 5-5 = 0)
+VM2: B=5  L=1  D=2  NA=0   (S2 = 5-2 = 3)
+VM3: B=4  L=0  D=3  NA=0   (S3 = 4-3 = 1)
+H = 0
+Verificacoes: soma(B)=14=BACKING_MAX ✓; B_i<=C_i ✓; B_i+L_i<=C_i ✓ (5+1<=6, 5+1<=6, 4+0<=4)
+NA total = 0
+```
+Operacoes: 1 inflacao (VM2, 1 GB); 0 deflacoes. Rebalanceamento: VM2 doa, VM1 recebe diretamente; o balao permanece em VM1 e um novo balao e criado em VM2.
+
+**Resumo do cenario dinamico:**
+
+| Metrica | Valor |
+|---|---|
+| Total de inflacoes | 3 |
+| Total de deflacoes | 1 |
+| Memoria recuperada total pelo balao | 3 GB |
+| Host livre final (H) | 0 GB |
+| Demanda nao atendida total | 0 GB |
+| Taxa de atendimento geral | 100% |
+
+Todas as operacoes preservam as invariantes do modelo em todos os ciclos.
 
 ---
 
