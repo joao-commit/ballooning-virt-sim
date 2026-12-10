@@ -195,19 +195,49 @@ class Hypervisor:
         donors.sort(key=lambda item: (-item[1], item[0].id))
         return donors
 
+    def identify_deflation_candidates(self) -> List[VirtualMachine]:
+        """Identifica VMs com balao inflado que podem desinflar.
+
+        Uma VM e candidata a deflacao quando:
+        - possui balao inflado (`reclaimed_by_balloon_gb > 0`);
+        - voltou a ter demanda nao atendida (`current_demand_gb > backed_memory_gb`);
+        - ha memoria fisica livre no host (`host_free_memory_gb() > 0`).
+
+        A ordem segue a lista de VMs registrada (deterministica).
+
+        Returns:
+            Lista de VMs candidatas a desinflar o proprio balao.
+        """
+        candidates: List[VirtualMachine] = []
+        host_free = self.host_free_memory_gb()
+        if host_free <= 0:
+            return candidates
+        for vm in self.vms:
+            if vm.reclaimed_by_balloon_gb <= 0:
+                continue
+            if vm.current_demand_gb <= vm.backed_memory_gb:
+                continue
+            candidates.append(vm)
+        return candidates
+
     def redistribute(self) -> Dict[str, Any]:
         """Executa a redistribuicao de backing fisico entre VMs via ballooning.
 
         Fase 1: Infla baloes de VMs doadoras para liberar memoria ao host.
         Fase 2: Aloca backing fisico livre do host a VMs necessitadas (operacao
         distinta da deflacao do balao).
+        Fase 3: Desinfla baloes de VMs que voltaram a ter demanda nao atendida,
+        devolvendo memoria fisica do host para o proprio balao, limitado por H.
 
         Nao recupera memoria necessaria para a demanda da VM doadora.
+        Nao ha transferencia direta de memoria entre VMs: o fluxo e sempre
+        VM doadora -> hipervisor (H) -> VM necessitada.
 
         Returns:
             Dicionario com:
                 - inflated_total_gb: memoria liberada pelos doadores (GB).
                 - allocated_total_gb: memoria alocada as necessitadas (GB).
+                - deflated_total_gb: memoria devolvida as VMs por deflacao (GB).
                 - inflation_ops: numero de operacoes de inflacao.
                 - deflation_ops: numero de operacoes de deflacao (balao proprio).
                 - allocation_ops: numero de operacoes de alocacao de backing.
@@ -221,10 +251,18 @@ class Hypervisor:
         host_free = self.host_free_memory_gb()
         total_donor_capacity = sum(capacity for _, capacity in donors)
 
-        # Quanto liberar dos doadores, limitado ao necessario e ao disponível.
-        to_free = max(0.0, min(total_needed, host_free + total_donor_capacity))
+        # Usa primeiro a memoria fisica livre do host para atender as necessitadas.
+        # Somente o que ainda faltar apos descontar o livre sera recuperado
+        # por inflacao dos baloes dos doadores.
+        free_to_use = min(total_needed, host_free)
+        remaining_needed = total_needed - free_to_use
+
+        # Quanto recuperar dos doadores: apenas o deficit restante, limitado
+        # pela capacidade efetivamente recuperavel.
+        to_free = max(0.0, min(remaining_needed, total_donor_capacity))
 
         # Fase 1: Inflacao dos doadores (libera memoria ao host).
+        # Nao ocorre inflacao quando a memoria livre ja e suficiente.
         freed = 0.0
         inflation_ops = 0
         for vm, capacity in donors:
@@ -245,13 +283,23 @@ class Hypervisor:
 
         # Fase 2: Alocacao de backing livre do host as necessitadas.
         # Nao e deflacao do balao destas VMs; e alocacao direta de memoria
-        # fisica livre do host, respeitando o limite configurado de cada VM.
+        # fisica livre do host (incluindo o liberado pela inflacao).
+        # O espaco real para receber backing e
+        # C - B - L (o balao ocupado reduz a capacidade de receber backing),
+        # de modo que B + L <= C seja sempre preservado.
         allocated = 0.0
         allocation_ops = 0
         for vm, deficit in needy:
             if host_free <= 0:
                 break
-            to_allocate = min(deficit, host_free)
+            espaco_real = (
+                vm.configured_memory_gb
+                - vm.backed_memory_gb
+                - vm.reclaimed_by_balloon_gb
+            )
+            to_allocate = min(deficit, host_free, espaco_real)
+            if to_allocate <= 0:
+                continue
             actual = self.allocate_backing(vm.id, to_allocate)
             host_free -= actual
             allocated += actual
@@ -261,14 +309,42 @@ class Hypervisor:
 
         self.allocation_ops_total += allocation_ops
 
+        # Fase 3: Deflacao de baloes de VMs que voltaram a precisar de memoria.
+        # Uma VM somente pode desinflar o proprio balao, limitado por:
+        #   delta = min(L, D - B, H, C - B)
+        # A deflacao diminui L e aumenta B da propria VM na mesma quantidade,
+        # e consome memoria fisica livre do host (H).
+        deflation_ops = 0
+        deflated = 0.0
+        for vm in self.identify_deflation_candidates():
+            if host_free <= 0:
+                break
+            to_deflate = min(
+                vm.reclaimed_by_balloon_gb,           # L: so o que ja foi cedido
+                vm.current_demand_gb - vm.backed_memory_gb,  # D - B: necessario
+                host_free,                            # H: fisica livre no host
+                vm.configured_memory_gb - vm.backed_memory_gb,  # espaco ate C
+            )
+            if to_deflate <= 0:
+                continue
+            driver = self.drivers[vm.id]
+            actual = driver.deflate(to_deflate)
+            if actual > 0:
+                deflated += actual
+                host_free -= actual
+                deflation_ops += 1
+                ops_log.append(f"DEFLATE {vm.id} +{actual:.2f}GB")
+
+        self.deflation_ops_total += deflation_ops
+
         self.validate_physical_constraint()
 
         return {
             "inflated_total_gb": freed,
             "allocated_total_gb": allocated,
-            "deflated_total_gb": 0.0,
+            "deflated_total_gb": deflated,
             "inflation_ops": inflation_ops,
-            "deflation_ops": 0,
+            "deflation_ops": deflation_ops,
             "allocation_ops": allocation_ops,
             "operations": ops_log,
         }
