@@ -1,35 +1,37 @@
 {
-  "nome": "Cenario B - Dinamico",
-  "descricao": "A demanda das VMs muda ao longo dos ciclos, exigindo inflacao e deflação do balao. Demonstrar que o mesmo balao pode ser inflado em um ciclo e desinflado em outro, conforme a demanda de cada VM oscila.",
+  "name": "dynamic",
+  "description": "Cenario com demanda flutuante, gerando déficits e excedentes entre as VMs.",
+  "cycles": 6,
   "host": {
-    "ram_total_gb": 16,
-    "reserva_host_gb": 2,
-    "backing_max_gb": 14
+    "total_ram_gb": 16.0,
+    "host_reservation_gb": 2.0
   },
-  "vms_iniciais": [
-    { "id": "VM1", "configurada_gb": 6, "respaldada_inicial_gb": 4, "demanda_inicial_gb": 5 },
-    { "id": "VM2", "configurada_gb": 6, "respaldada_inicial_gb": 6, "demanda_inicial_gb": 2 },
-    { "id": "VM3", "configurada_gb": 4, "respaldada_inicial_gb": 4, "demanda_inicial_gb": 3 }
-  ],
-  "ciclos": [
+  "vms": [
     {
-      "ciclo": 1,
-      "descricao": "VM1 precisa de mais memoria (demanda 5, respaldada 4). VM2 e VM3 tem sobra.",
-      "demandas_gb": { "VM1": 5, "VM2": 2, "VM3": 3 }
+      "id": "vm-1",
+      "name": "Servidor de Aplicacao",
+      "configured_memory_gb": 4.0,
+      "min_memory_gb": 1.0,
+      "initial_backed_gb": 3.0
     },
     {
-      "ciclo": 2,
-      "descricao": "A demanda da VM1 cai para 3 GB e a da VM3 sobe para 4 GB. VM1 pode desinflar o balao (se houve inflacao anterior) e VM3 pode precisar de backing.",
-      "demandas_gb": { "VM1": 3, "VM2": 2, "VM3": 4 }
+      "id": "vm-2",
+      "name": "Cache In-Memory",
+      "configured_memory_gb": 8.0,
+      "min_memory_gb": 2.0,
+      "initial_backed_gb": 5.0
     },
     {
-      "ciclo": 3,
-      "descricao": "A demanda da VM2 sobe para 5 GB. O host pode nao ter memoria livre, exigindo rebalanceamento entre VMs com baloes inflados.",
-      "demandas_gb": { "VM1": 3, "VM2": 5, "VM3": 2 }
+      "id": "vm-3",
+      "name": "Worker de Processamento",
+      "configured_memory_gb": 4.0,
+      "min_memory_gb": 1.0,
+      "initial_backed_gb": 3.0
     }
   ],
-  "resultado_esperado": {
-    "operacoes_esperadas": ["inflacao no ciclo 1", "possivel deflacao no ciclo 2", "rebalanceamento no ciclo 3"],
-    "observacao": "O numero exato de inflacoes/deflacoes depende da politica de desempate e da regra de deflacao adotada (a ser fixada na implementacao, cf. docs/algorithm.md, item 5)."
+  "demand_schedule": {
+    "vm-1": [2.0, 4.0, 3.0, 1.0, 3.0, 2.0],
+    "vm-2": [4.0, 6.0, 5.0, 8.0, 4.0, 6.0],
+    "vm-3": [3.0, 2.0, 4.0, 3.0, 2.0, 3.0]
   }
 }

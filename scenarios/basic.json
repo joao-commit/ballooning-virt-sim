@@ -1,31 +1,37 @@
 {
-  "nome": "Cenario A - Basico",
-  "descricao": "Uma VM necessita de mais memoria fisica enquanto outra possui capacidade subutilizada. O host nao tem memoria livre inicialmente (H=0), portanto e necessario inflar o balao em uma VM doadora para recuperar backing fisico e redistribuir para a necessitada.",
+  "name": "basic",
+  "description": "Cenario basico demonstrando Memory Ballooning: VM1 com deficit de 1 GB, VM2 com excedente recuperavel de 4 GB, rebalanceamento via inflacao do balao de VM2 e alocacao de backing livre do host para VM1, sem transferencia direta de memoria entre VMs.",
+  "cycles": 3,
   "host": {
-    "ram_total_gb": 16,
-    "reserva_host_gb": 2,
-    "backing_max_gb": 14
+    "total_ram_gb": 16.0,
+    "host_reservation_gb": 2.0
   },
-  "vms_iniciais": [
-    { "id": "VM1", "configurada_gb": 6, "respaldada_inicial_gb": 4, "demanda_inicial_gb": 5 },
-    { "id": "VM2", "configurada_gb": 6, "respaldada_inicial_gb": 6, "demanda_inicial_gb": 2 },
-    { "id": "VM3", "configurada_gb": 4, "respaldada_inicial_gb": 4, "demanda_inicial_gb": 3 }
-  ],
-  "ciclos": [
+  "vms": [
     {
-      "ciclo": 1,
-      "descricao": "Estado inicial: VM1 demanda 5 GB com 4 GB respaldados (falta 1 GB). VM2 tem 6 GB respaldados e demanda 2 GB (sobra 4 GB).",
-      "demandas_gb": { "VM1": 5, "VM2": 2, "VM3": 3 }
+      "id": "vm-1",
+      "name": "VM1",
+      "configured_memory_gb": 6.0,
+      "min_memory_gb": 1.0,
+      "initial_backed_gb": 4.0
+    },
+    {
+      "id": "vm-2",
+      "name": "VM2",
+      "configured_memory_gb": 6.0,
+      "min_memory_gb": 2.0,
+      "initial_backed_gb": 6.0
+    },
+    {
+      "id": "vm-3",
+      "name": "VM3",
+      "configured_memory_gb": 4.0,
+      "min_memory_gb": 1.0,
+      "initial_backed_gb": 4.0
     }
   ],
-  "resultado_esperado": {
-    "inflacoes": 1,
-    "deflacoes": 0,
-    "mem_recuperada_balao_gb": 1,
-    "respaldada_final_gb": { "VM1": 5, "VM2": 5, "VM3": 4 },
-    "host_livre_final_gb": 0,
-    "demanda_nao_atendida_total_gb": 0,
-    "taxa_atendimento": 1.0,
-    "observacao": "VM2 doa 1 GB via inflacao do balao; o hipervisor redistribui esse backing para VM1. Nao ha transferencia direta entre VMs."
+  "demand_schedule": {
+    "vm-1": [5.0, 5.0, 5.0],
+    "vm-2": [2.0, 2.0, 2.0],
+    "vm-3": [3.0, 3.0, 3.0]
   }
 }

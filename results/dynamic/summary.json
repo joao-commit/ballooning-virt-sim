@@ -1,0 +1,36 @@
+{
+  "scenario": "dynamic",
+  "host": {
+    "total_ram_gb": 16.0,
+    "host_reservation_gb": 2.0,
+    "backing_max_gb": 14.0
+  },
+  "demand_total_gb": null,
+  "ballooning": {
+    "demand_total_gb": 11.0,
+    "demand_met_gb": 11.0,
+    "demand_unmet_gb": 0.0,
+    "service_rate": 1.0,
+    "final_host_free_gb": 0.0,
+    "total_inflation_ops": 2,
+    "total_deflation_ops": 1,
+    "total_allocation_ops": 4
+  },
+  "baseline": {
+    "demand_total_gb": 11.0,
+    "demand_met_gb": 10.0,
+    "demand_unmet_gb": 1.0,
+    "service_rate": 0.9090909090909091,
+    "final_host_free_gb": 3.0,
+    "total_inflation_ops": 0,
+    "total_deflation_ops": 0,
+    "total_allocation_ops": 0
+  },
+  "difference_ballooning_minus_baseline": {
+    "demand_unmet_gb_diff": 1.0,
+    "service_rate_diff": 0.09090909090909094,
+    "inflation_ops_diff": 2,
+    "deflation_ops_diff": 1,
+    "allocation_ops_diff": 4
+  }
+}
