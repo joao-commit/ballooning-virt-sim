@@ -316,3 +316,161 @@ def test_simulator_all_scenarios_run():
             assert rec["total_backed_gb"] + sim.host_reservation_gb <= (
                 sim.total_ram_gb + 1e-9
             )
+
+
+# ---------------------------------------------------------------------------
+# Cenario basic - rebalanceamento por Memory Ballooning
+# ---------------------------------------------------------------------------
+
+def _build_basic_hypervisor_cycle_1():
+    """Constrói o hipervisor do cenario basic com a demanda do ciclo 1 aplicada."""
+    sim = Simulator("scenarios/basic.json")
+    vms = sim._build_vms()
+    hv = sim._build_hypervisor(vms)
+    sim._apply_demand(vms, 1)
+    return sim, hv, vms
+
+
+def test_basic_scenario_initial_parameters():
+    """Verifica os parametros iniciais do cenario basic (host e VMs)."""
+    sim = Simulator("scenarios/basic.json")
+
+    # Host fisico.
+    assert sim.total_ram_gb == 16.0
+    assert sim.host_reservation_gb == 2.0
+    assert sim.total_ram_gb - sim.host_reservation_gb == 14.0
+    assert sim.cycles == 3
+
+    vms = {cfg["id"]: cfg for cfg in sim.vm_configs}
+
+    # VM1: configurado 6 GB, backing inicial 4 GB, demanda 5 GB (ciclo 1).
+    assert vms["vm-1"]["configured_memory_gb"] == 6.0
+    assert vms["vm-1"]["initial_backed_gb"] == 4.0
+    assert sim.demand_schedule["vm-1"][0] == 5.0
+
+    # VM2: configurado 6 GB, backing inicial 6 GB, demanda 2 GB (ciclo 1).
+    assert vms["vm-2"]["configured_memory_gb"] == 6.0
+    assert vms["vm-2"]["initial_backed_gb"] == 6.0
+    assert sim.demand_schedule["vm-2"][0] == 2.0
+
+    # VM3: configurado 4 GB, backing inicial 4 GB, demanda 3 GB (ciclo 1).
+    assert vms["vm-3"]["configured_memory_gb"] == 4.0
+    assert vms["vm-3"]["initial_backed_gb"] == 4.0
+    assert sim.demand_schedule["vm-3"][0] == 3.0
+
+    # Memoria livre inicial do host = 0 GB (as 14 GB disponiveis estao respaldadas).
+    initial_backed = sum(float(cfg["initial_backed_gb"]) for cfg in sim.vm_configs)
+    assert sim.total_ram_gb - sim.host_reservation_gb - initial_backed == 0.0
+
+
+def test_basic_scenario_cycle1_deficit_and_reclaimable():
+    """VM1 apresenta deficit de 1 GB e VM2 excedente recuperavel de 4 GB."""
+    _, hv, vms = _build_basic_hypervisor_cycle_1()
+
+    vm1 = hv._find_vm("vm-1")
+    vm2 = hv._find_vm("vm-2")
+    vm3 = hv._find_vm("vm-3")
+
+    assert vm1.backed_memory_gb == 4.0
+    assert vm1.current_demand_gb == 5.0
+    assert vm1.deficit_gb() == 1.0
+
+    assert vm2.backed_memory_gb == 6.0
+    assert vm2.current_demand_gb == 2.0
+    assert vm2.max_reclaimable_gb() == 4.0
+
+    assert vm3.backed_memory_gb == 4.0
+    assert vm3.current_demand_gb == 3.0
+
+    assert hv.host_free_memory_gb() == 0.0
+
+
+def test_basic_scenario_cycle1_inflation_of_vm2():
+    """O driver de VM2 infla o balao em 1 GB; nao ha deflacao (sem transferencia direta)."""
+    _, hv, vms = _build_basic_hypervisor_cycle_1()
+    result = hv.redistribute()
+
+    assert result["inflation_ops"] == 1
+    assert result["inflated_total_gb"] == 1.0
+    assert result["deflation_ops"] == 0
+
+    vm2 = hv._find_vm("vm-2")
+    vm1 = hv._find_vm("vm-1")
+
+    # VM2 doou 1 GB via inflacao: backed 6 -> 5, reclaimed 0 -> 1.
+    assert vm2.backed_memory_gb == 5.0
+    assert vm2.reclaimed_by_balloon_gb == 1.0
+    # VM1 nao doou nada (reclaimed mantido em 0).
+    assert vm1.reclaimed_by_balloon_gb == 0.0
+
+
+def test_basic_scenario_cycle1_allocation_to_vm1():
+    """O hipervisor aloca 1 GB de backing livre do host para VM1."""
+    _, hv, vms = _build_basic_hypervisor_cycle_1()
+    result = hv.redistribute()
+
+    assert result["allocation_ops"] == 1
+    assert result["allocated_total_gb"] == 1.0
+
+    vm1 = hv._find_vm("vm-1")
+    # VM1 recebeu 1 GB via alocacao de backing (nao por desinflacao do proprio balao).
+    assert vm1.backed_memory_gb == 5.0
+    assert vm1.reclaimed_by_balloon_gb == 0.0
+
+
+def test_basic_scenario_cycle1_final_state():
+    """Estado apos o rebalanceamento do ciclo 1."""
+    _, hv, vms = _build_basic_hypervisor_cycle_1()
+    hv.redistribute()
+
+    vm1 = hv._find_vm("vm-1")
+    vm2 = hv._find_vm("vm-2")
+    vm3 = hv._find_vm("vm-3")
+
+    assert vm1.backed_memory_gb == 5.0
+    assert vm2.backed_memory_gb == 5.0
+    assert vm3.backed_memory_gb == 4.0
+
+    assert hv.host_free_memory_gb() == 0.0
+    assert sum(v.reclaimed_by_balloon_gb for v in vms) == 1.0
+    assert sum(v.deficit_gb() for v in vms) == 0.0
+
+
+def test_basic_scenario_physical_limits_preserved():
+    """A restricao fisica do host e respeitada em todos os ciclos."""
+    sim = Simulator("scenarios/basic.json")
+    with_b, _ = sim.run_comparison()
+    for rec in with_b.cycle_records:
+        assert rec["total_backed_gb"] + sim.host_reservation_gb <= sim.total_ram_gb + 1e-9
+        assert rec["host_free_gb"] >= 0.0
+
+
+def test_basic_scenario_full_run_expected_results():
+    """Execucao completa do cenario basic produz os resultados esperados."""
+    sim = Simulator("scenarios/basic.json")
+    with_b, without_b = sim.run_comparison()
+    last = with_b.cycle_records[-1]
+    per_vm = last["per_vm"]
+
+    # Backing final por VM.
+    assert per_vm["vm-1"]["backed_gb"] == 5.0
+    assert per_vm["vm-2"]["backed_gb"] == 5.0
+    assert per_vm["vm-3"]["backed_gb"] == 4.0
+
+    # Memoria livre do host e memoria recuperada pelo balao de VM2.
+    assert last["host_free_gb"] == 0.0
+    assert last["total_reclaimed_gb"] == 1.0
+    assert per_vm["vm-2"]["inflated_gb"] == 1.0
+
+    # Atendimento integral da demanda.
+    assert last["total_unmet_gb"] == 0.0
+    assert last["service_rate"] == 1.0
+
+    # Nenhuma transferencia direta de memoria entre VMs: nao ha deflacao de baloes proprios.
+    total_deflation_ops = sum(r["deflation_ops"] for r in with_b.cycle_records)
+    assert total_deflation_ops == 0
+
+    # Limites fisicos preservados em todos os ciclos.
+    for rec in with_b.cycle_records:
+        assert rec["total_backed_gb"] + sim.host_reservation_gb <= sim.total_ram_gb + 1e-9
+        assert rec["host_free_gb"] >= 0.0

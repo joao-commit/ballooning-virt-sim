@@ -1,7 +1,7 @@
 {
   "name": "basic",
-  "description": "Cenário básico com demanda estável e memória suficiente para todas as VMs.",
-  "cycles": 5,
+  "description": "Cenario basico demonstrando Memory Ballooning: VM1 com deficit de 1 GB, VM2 com excedente recuperavel de 4 GB, rebalanceamento via inflacao do balao de VM2 e alocacao de backing livre do host para VM1, sem transferencia direta de memoria entre VMs.",
+  "cycles": 3,
   "host": {
     "total_ram_gb": 16.0,
     "host_reservation_gb": 2.0
@@ -9,29 +9,29 @@
   "vms": [
     {
       "id": "vm-1",
-      "name": "Servidor Web",
-      "configured_memory_gb": 4.0,
+      "name": "VM1",
+      "configured_memory_gb": 6.0,
       "min_memory_gb": 1.0,
       "initial_backed_gb": 4.0
     },
     {
       "id": "vm-2",
-      "name": "Banco de Dados",
+      "name": "VM2",
       "configured_memory_gb": 6.0,
       "min_memory_gb": 2.0,
       "initial_backed_gb": 6.0
     },
     {
       "id": "vm-3",
-      "name": "Servidor de Arquivos",
+      "name": "VM3",
       "configured_memory_gb": 4.0,
       "min_memory_gb": 1.0,
       "initial_backed_gb": 4.0
     }
   ],
   "demand_schedule": {
-    "vm-1": [3.0, 3.0, 2.0, 3.0, 3.0],
-    "vm-2": [5.0, 5.0, 6.0, 5.0, 5.0],
-    "vm-3": [3.0, 3.0, 3.0, 3.0, 3.0]
+    "vm-1": [5.0, 5.0, 5.0],
+    "vm-2": [2.0, 2.0, 2.0],
+    "vm-3": [3.0, 3.0, 3.0]
   }
 }
