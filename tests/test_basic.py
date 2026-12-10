@@ -1117,3 +1117,192 @@ def test_scenarios_do_not_generate_invalid_states():
                     f"Cenario {name}, ciclo {rec['cycle']}, {vm_id}: "
                     f"B={backed} + L={reclaimed} > C={configured}"
                 )
+
+
+# ---------------------------------------------------------------------------
+# Cenario overload - sobrecarga de memoria
+# ---------------------------------------------------------------------------
+
+def test_overload_scenario_general_parameters():
+    """Verifica os parametros gerais do cenario overload."""
+    sim = Simulator("scenarios/overload.json")
+
+    # Host fisico.
+    assert sim.total_ram_gb == 16.0
+    assert sim.host_reservation_gb == 2.0
+    assert sim.total_ram_gb - sim.host_reservation_gb == 14.0
+    assert sim.cycles == 5
+
+    # Quantidade de VMs: 3.
+    assert len(sim.vm_configs) == 3
+
+    vm_configs = {cfg["id"]: cfg for cfg in sim.vm_configs}
+
+    # VM1: C=6, B=4, min=2.
+    assert vm_configs["vm-1"]["configured_memory_gb"] == 6.0
+    assert vm_configs["vm-1"]["min_memory_gb"] == 2.0
+    assert vm_configs["vm-1"]["initial_backed_gb"] == 4.0
+
+    # VM2: C=6, B=6, min=2.
+    assert vm_configs["vm-2"]["configured_memory_gb"] == 6.0
+    assert vm_configs["vm-2"]["min_memory_gb"] == 2.0
+    assert vm_configs["vm-2"]["initial_backed_gb"] == 6.0
+
+    # VM3: C=4, B=4, min=2.
+    assert vm_configs["vm-3"]["configured_memory_gb"] == 4.0
+    assert vm_configs["vm-3"]["min_memory_gb"] == 2.0
+    assert vm_configs["vm-3"]["initial_backed_gb"] == 4.0
+
+    # Memoria livre inicial do host = 0 GB (backing total = 14 = BACKING_MAX).
+    initial_backed = sum(float(cfg["initial_backed_gb"]) for cfg in sim.vm_configs)
+    assert initial_backed == 14.0
+    assert sim.total_ram_gb - sim.host_reservation_gb - initial_backed == 0.0
+
+
+def test_overload_scenario_three_vms():
+    """Verifica a existencia de tres VMs no cenario overload."""
+    sim = Simulator("scenarios/overload.json")
+    vm_ids = [cfg["id"] for cfg in sim.vm_configs]
+    assert len(vm_ids) == 3
+    assert "vm-1" in vm_ids
+    assert "vm-2" in vm_ids
+    assert "vm-3" in vm_ids
+
+
+def test_overload_scenario_total_demand():
+    """Verifica a demanda total prevista de 18 GB por ciclo."""
+    sim = Simulator("scenarios/overload.json")
+
+    for cycle_index in range(sim.cycles):
+        cycle_demand = 0.0
+        for cfg in sim.vm_configs:
+            vm_id = cfg["id"]
+            cycle_demand += float(sim.demand_schedule[vm_id][cycle_index])
+
+        assert cycle_demand == 18.0, (
+            f"Ciclo {cycle_index + 1}: demanda total = {cycle_demand} GB, esperado 18 GB"
+        )
+
+
+def test_overload_scenario_host_reservation_preserved():
+    """Verifica que a reserva de 2 GB do host eh preservada."""
+    sim = Simulator("scenarios/overload.json")
+    with_b, _ = sim.run_comparison()
+
+    for rec in with_b.cycle_records:
+        # soma(backed) + reserva <= RAM total
+        assert rec["total_backed_gb"] + sim.host_reservation_gb <= sim.total_ram_gb + 1e-9
+        # Reserva sempre 2 GB
+        assert sim.host_reservation_gb == 2.0
+
+
+def test_overload_scenario_physical_backing_limit():
+    """Verifica que o backing total nunca excede 14 GB (BACKING_MAX)."""
+    sim = Simulator("scenarios/overload.json")
+    with_b, _ = sim.run_comparison()
+
+    for rec in with_b.cycle_records:
+        assert rec["total_backed_gb"] <= 14.0 + 1e-9
+        assert rec["total_backed_gb"] + sim.host_reservation_gb <= sim.total_ram_gb + 1e-9
+
+
+def test_overload_scenario_comparison_with_without_ballooning():
+    """Verifica o comportamento com e sem ballooning no cenario overload."""
+    sim = Simulator("scenarios/overload.json")
+    with_b, without_b = sim.run_comparison()
+
+    assert len(with_b.cycle_records) == sim.cycles
+    assert len(without_b.cycle_records) == sim.cycles
+
+    for rec_w, rec_wo in zip(with_b.cycle_records, without_b.cycle_records):
+        # Sem ballooning nao tem operacoes.
+        assert rec_wo["inflation_ops"] == 0
+        assert rec_wo["allocation_ops"] == 0
+        assert rec_wo["deflation_ops"] == 0
+
+        # Com ballooning: sem doadores com superavit, sem memoria livre, entao sem operacoes.
+        assert rec_w["inflation_ops"] == 0
+        assert rec_w["allocation_ops"] == 0
+        assert rec_w["deflation_ops"] == 0
+
+        # Backing total e o mesmo em ambos os modos (14 GB).
+        assert rec_w["total_backed_gb"] == rec_wo["total_backed_gb"]
+        assert rec_w["total_backed_gb"] == 14.0
+
+        # Demanda nao atendida e a mesma (balonamento nao cria memoria fisica).
+        assert rec_w["total_unmet_gb"] == rec_wo["total_unmet_gb"]
+
+
+def test_overload_scenario_unmet_demand_expected():
+    """Verifica que a demanda nao atendida e compatível com a capacidade fisica.
+
+    Modelo esperado:
+    - VM1: D=6, B=4, C=6 → NA = 2 (por falta de capacidade fisica, H=0)
+    - VM2: D=6, B=6, C=6 → NA = 0
+    - VM3: D=6, B=4, C=4 → NA = 2 (2 GB acima do configurado, nao atendivel)
+    - Total NA = 4 GB
+    - Taxa de atendimento = 14/18 ≈ 77.78%
+    """
+    sim = Simulator("scenarios/overload.json")
+    with_b, _ = sim.run_comparison()
+
+    for rec in with_b.cycle_records:
+        # Demanda total = 18 GB.
+        assert rec["total_demand_gb"] == 18.0
+
+        # Demanda nao atendida total = 4 GB.
+        assert rec["total_unmet_gb"] == 4.0
+
+        # Demanda atendida = 14 GB.
+        assert rec["total_demand_met_gb"] == 14.0
+
+        # Taxa de atendimento = 14/18 ≈ 77.78%.
+        expected_rate = 14.0 / 18.0
+        assert abs(rec["service_rate"] - expected_rate) < 1e-9
+
+        # Memoria livre do host = 0 GB.
+        assert rec["host_free_gb"] == 0.0
+
+        # Detalhamento por VM.
+        per_vm = rec["per_vm"]
+        # VM1: B=4, D=6, NA=2.
+        assert per_vm["vm-1"]["backed_gb"] == 4.0
+        assert per_vm["vm-1"]["demand_gb"] == 6.0
+        assert per_vm["vm-1"]["deficit_gb"] == 2.0
+        # VM2: B=6, D=6, NA=0.
+        assert per_vm["vm-2"]["backed_gb"] == 6.0
+        assert per_vm["vm-2"]["demand_gb"] == 6.0
+        assert per_vm["vm-2"]["deficit_gb"] == 0.0
+        # VM3: B=4, D=6, C=4 → NA = 2 (2 GB acima do configurado).
+        assert per_vm["vm-3"]["backed_gb"] == 4.0
+        assert per_vm["vm-3"]["demand_gb"] == 6.0
+        assert per_vm["vm-3"]["deficit_gb"] == 2.0
+
+
+def test_overload_scenario_no_artificial_memory_creation():
+    """Verifica que nao ha criacao artificial de memoria fisica.
+
+    O backing total permanece em 14 GB em todos os ciclos e nao ha
+    operacoes de inflacao/deflacao/alocacao, pois nao ha doadores com
+    superavit nem memoria livre do host.
+    """
+    sim = Simulator("scenarios/overload.json")
+    with_b, _ = sim.run_comparison()
+
+    total_inflation_ops = 0
+    total_allocation_ops = 0
+    total_deflation_ops = 0
+
+    for rec in with_b.cycle_records:
+        total_inflation_ops += rec["inflation_ops"]
+        total_allocation_ops += rec["allocation_ops"]
+        total_deflation_ops += rec["deflation_ops"]
+
+        # Backing total sempre 14 GB.
+        assert rec["total_backed_gb"] == 14.0
+        # Memoria livre sempre 0 GB.
+        assert rec["host_free_gb"] == 0.0
+
+    assert total_inflation_ops == 0
+    assert total_allocation_ops == 0
+    assert total_deflation_ops == 0
