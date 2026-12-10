@@ -632,23 +632,32 @@ def test_deflation_is_per_vm_own_balloon_only():
 
 
 def test_deflation_updates_backing_and_balloon_state():
-    """Deflacao diminui L e aumenta B da propria VM na mesma quantidade, e consome H."""
+    """Deflacao diminui L e aumenta B da propria VM na mesma quantidade, e consome H.
+
+    Estado inicial valido: B=4, L=3, C=8 => B+L=7 <= C.
+    Fluxo: Fase 2 aloca 1 GB (espaco real = C-B-L = 1), depois Fase 3 desfila 3 GB.
+    """
     hv = _build_hypervisor_with_vms([
         {"id": "vm-1", "name": "VM1", "configured": 8.0, "initial_backed": 4.0},
     ])
     # H = 14 - 4 = 10 GB livres.
     vm1 = hv._find_vm("vm-1")
     vm1.update_demand(8.0)  # D=8 > B=4 => deficit 4.
-    vm1.reclaimed_by_balloon_gb = 5.0  # balao inflado previamente
+    vm1.reclaimed_by_balloon_gb = 3.0  # balao inflado previamente (B+L=7 <= C=8)
 
     result = hv.redistribute()
 
-    # delta = min(L=5, D-B=4, H=10, C-B=4) = 4 GB.
-    assert result["deflated_total_gb"] == 4.0
+    # Fase 2: espaco real = C - B - L = 8 - 4 - 3 = 1. Aloca 1 GB.
+    # Fase 3: delta = min(L=3, D-B=3, H=9, C-B=3) = 3 GB. Desinfla 3 GB.
+    assert result["allocation_ops"] == 1
+    assert result["allocated_total_gb"] == 1.0
+    assert result["deflated_total_gb"] == 3.0
     assert result["deflation_ops"] == 1
-    assert vm1.backed_memory_gb == 8.0      # B: 4 -> 8 (atinge C)
-    assert vm1.reclaimed_by_balloon_gb == 1.0  # L: 5 -> 1
-    assert hv.host_free_memory_gb() == 6.0      # H: 10 -> 6
+    assert vm1.backed_memory_gb == 8.0      # B: 4 -> 5 (aloc) -> 8 (defla)
+    assert vm1.reclaimed_by_balloon_gb == 0.0  # L: 3 -> 0
+    assert hv.host_free_memory_gb() == 6.0      # H: 10 -> 9 (aloc) -> 6 (defla)
+    # Invariante B + L <= C preservado: 8 + 0 = 8 <= 8.
+    assert vm1.backed_memory_gb + vm1.reclaimed_by_balloon_gb <= vm1.configured_memory_gb
 
 
 def _build_dynamic_model_hypervisor():
@@ -965,3 +974,146 @@ def test_no_donors_no_inflation():
     assert result["allocated_total_gb"] == 2.0
     assert vm1.backed_memory_gb == 7.0   # B: 5 -> 7 (recebeu 2 dos 3 necessarios)
     assert hv.host_free_memory_gb() == 0.0
+
+
+# ---------------------------------------------------------------------------
+# Invariante B + L <= C - validacao de limites de memoria das VMs
+# ---------------------------------------------------------------------------
+
+def test_allocate_backing_respects_balloon_memory_example1():
+    """Exemplo 1 do usuario: C=8, B=7, L=1. Nao ha espaco para alocacao.
+
+    Uma tentativa de alocar 1 GB adicional deve ser recusada (0 GB alocado)
+    porque B + L = 8 = C, espaco real = C - B - L = 0.
+    """
+    hv = Hypervisor(total_ram_gb=16.0, host_reservation_gb=2.0)
+    vm = VirtualMachine("vm-1", "VM1", 8.0, 0.0, 7.0)
+    vm.reclaimed_by_balloon_gb = 1.0  # B + L = 8 = C, sem espaco
+    hv.register_vm(vm)
+
+    # H = 14 - 7 = 7 GB livres no host, mas a VM nao tem espaco.
+    assert hv.host_free_memory_gb() == 7.0
+
+    result_amount = hv.allocate_backing("vm-1", 1.0)
+
+    # Nenhuma alocacao deve ocorrer: espaco real = C - B - L = 0.
+    assert result_amount == 0.0
+    assert vm.backed_memory_gb == 7.0
+    assert vm.reclaimed_by_balloon_gb == 1.0
+    assert vm.backed_memory_gb + vm.reclaimed_by_balloon_gb <= vm.configured_memory_gb
+
+
+def test_allocate_backing_respects_balloon_memory_example2():
+    """Exemplo 2 do usuario: C=8, B=6, L=1. Apenas 1 GB disponivel.
+
+    Uma tentativa de alocar 2 GB deve ser limitada a 1 GB
+    (espaco real = C - B - L = 1).
+    """
+    hv = Hypervisor(total_ram_gb=16.0, host_reservation_gb=2.0)
+    vm = VirtualMachine("vm-1", "VM1", 8.0, 0.0, 6.0)
+    vm.reclaimed_by_balloon_gb = 1.0  # B + L = 7 <= C = 8
+    hv.register_vm(vm)
+
+    # H = 14 - 6 = 8 GB livres no host.
+    assert hv.host_free_memory_gb() == 8.0
+
+    result_amount = hv.allocate_backing("vm-1", 2.0)
+
+    # Deve ser limitado a 1 GB (espaco real = C - B - L = 8 - 6 - 1 = 1).
+    assert result_amount == 1.0
+    assert vm.backed_memory_gb == 7.0   # B: 6 -> 7
+    assert vm.reclaimed_by_balloon_gb == 1.0
+    assert vm.backed_memory_gb + vm.reclaimed_by_balloon_gb == 8.0  # B + L = C
+    assert vm.backed_memory_gb + vm.reclaimed_by_balloon_gb <= vm.configured_memory_gb
+
+
+def test_inflate_preserves_balloon_limit():
+    """Inflacao mantem o invariante B + L <= C."""
+    hv = Hypervisor(total_ram_gb=16.0, host_reservation_gb=2.0)
+    vm = VirtualMachine("vm-1", "VM1", 8.0, 1.0, 6.0)
+    vm.reclaimed_by_balloon_gb = 1.0  # B + L = 7 <= C = 8
+    hv.register_vm(vm)
+
+    driver = hv.drivers["vm-1"]
+    actual = driver.inflate(2.0)  # B: 6 -> 4, L: 1 -> 3. B + L = 7 <= 8.
+
+    assert actual == 2.0
+    assert vm.backed_memory_gb == 4.0
+    assert vm.reclaimed_by_balloon_gb == 3.0
+    assert vm.backed_memory_gb + vm.reclaimed_by_balloon_gb <= vm.configured_memory_gb
+
+
+def test_deflate_preserves_balloon_limit():
+    """Deflacao mantem o invariante B + L <= C."""
+    hv = Hypervisor(total_ram_gb=16.0, host_reservation_gb=2.0)
+    vm = VirtualMachine("vm-1", "VM1", 8.0, 0.0, 4.0)
+    vm.reclaimed_by_balloon_gb = 4.0  # B + L = 8 = C
+    hv.register_vm(vm)
+
+    driver = hv.drivers["vm-1"]
+    actual = driver.deflate(2.0)  # B: 4 -> 6, L: 4 -> 2. B + L = 8 <= 8.
+
+    assert actual == 2.0
+    assert vm.backed_memory_gb == 6.0
+    assert vm.reclaimed_by_balloon_gb == 2.0
+    assert vm.backed_memory_gb + vm.reclaimed_by_balloon_gb <= vm.configured_memory_gb
+
+
+def test_inflate_cannot_exceed_balloon_limit():
+    """Inflacao nao pode fazer com que B + L exceda C.
+
+    Como a inflacao reduz B e aumenta L na mesma quantidade, B + L e
+    conservado. Se o estado inicial eh valido, permanece valido.
+    """
+    hv = Hypervisor(total_ram_gb=16.0, host_reservation_gb=2.0)
+    vm = VirtualMachine("vm-1", "VM1", 8.0, 0.0, 5.0)
+    vm.reclaimed_by_balloon_gb = 3.0  # B + L = 8 = C
+    hv.register_vm(vm)
+
+    driver = hv.drivers["vm-1"]
+    # Pode inflar ate B atingir min_memory (0): maximo 5 GB.
+    actual = driver.inflate(5.0)  # B: 5 -> 0, L: 3 -> 8. B + L = 8 <= 8.
+
+    assert actual == 5.0
+    assert vm.backed_memory_gb == 0.0
+    assert vm.reclaimed_by_balloon_gb == 8.0
+    assert vm.backed_memory_gb + vm.reclaimed_by_balloon_gb <= vm.configured_memory_gb
+
+
+def test_redistribute_preserves_balloon_limit_all_cycles():
+    """Redistribuicao nao viola B + L <= C em nenhuma VM em nenhum ciclo."""
+    sim = Simulator("scenarios/dynamic.json")
+    with_b, _ = sim.run_comparison()
+
+    for rec in with_b.cycle_records:
+        for vm_id, data in rec["per_vm"].items():
+            backed = data["backed_gb"]
+            reclaimed = data["inflated_gb"]  # reclaimed_by_balloon_gb
+            # Reconstruir C a partir da configuracao do cenario
+            cfg = next(c for c in sim.vm_configs if c["id"] == vm_id)
+            configured = cfg["configured_memory_gb"]
+            assert backed + reclaimed <= configured + 1e-9, (
+                f"Ciclo {rec['cycle']}, {vm_id}: B={backed} + L={reclaimed} > C={configured}"
+            )
+
+
+def test_scenarios_do_not_generate_invalid_states():
+    """Nenhum dos tres cenarios produz estados onde B + L > C."""
+    for name in ["basic", "dynamic", "overload"]:
+        sim = Simulator(f"scenarios/{name}.json")
+        with_b, _ = sim.run_comparison()
+
+        for rec in with_b.cycle_records:
+            # Validacao fisica do host
+            assert rec["total_backed_gb"] + sim.host_reservation_gb <= sim.total_ram_gb + 1e-9
+            assert rec["host_free_gb"] >= 0.0
+            # Validacao do invariante B + L <= C para cada VM
+            for vm_id, data in rec["per_vm"].items():
+                cfg = next(c for c in sim.vm_configs if c["id"] == vm_id)
+                configured = cfg["configured_memory_gb"]
+                backed = data["backed_gb"]
+                reclaimed = data["inflated_gb"]
+                assert backed + reclaimed <= configured + 1e-9, (
+                    f"Cenario {name}, ciclo {rec['cycle']}, {vm_id}: "
+                    f"B={backed} + L={reclaimed} > C={configured}"
+                )

@@ -62,8 +62,8 @@ class BalloonDriver:
         actual = max(0.0, actual)
 
         if actual > 0.0:
-            self.vm.backed_memory_gb -= actual
             self.vm.reclaimed_by_balloon_gb += actual
+            self.vm.backed_memory_gb -= actual
             self.inflated_amount_gb += actual
             self.inflation_ops += 1
 
@@ -96,8 +96,8 @@ class BalloonDriver:
         actual = max(0.0, min(amount_gb, max_deflatable))
 
         if actual > 0.0:
-            self.vm.backed_memory_gb += actual
             self.vm.reclaimed_by_balloon_gb -= actual
+            self.vm.backed_memory_gb += actual
             self.inflated_amount_gb -= actual
             self.deflation_ops += 1
 

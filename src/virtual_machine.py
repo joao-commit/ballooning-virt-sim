@@ -77,11 +77,21 @@ class VirtualMachine:
 
     @backed_memory_gb.setter
     def backed_memory_gb(self, value: float) -> None:
-        """Define o backing fisico respeitando os limites da VM."""
+        """Define o backing fisico respeitando os limites da VM.
+
+        Garante o invariante B + L <= C: o backing mais a memoria ja
+        recuperada pelo balao nunca pode exceder a memoria configurada.
+        """
         if value < 0:
             raise ValueError("Backing de memoria nao pode ser negativo.")
         if value > self.configured_memory_gb:
             raise ValueError("Backing nao pode exceder a memoria configurada.")
+        if value + self.reclaimed_by_balloon_gb > self.configured_memory_gb:
+            raise ValueError(
+                "Backing mais memoria recuperada pelo balao ("
+                f"{value + self.reclaimed_by_balloon_gb:.2f}GB) excede a "
+                f"memoria configurada ({self.configured_memory_gb:.2f}GB)."
+            )
         if value < self.min_memory_gb:
             raise ValueError(
                 "Backing nao pode estar abaixo da memoria minima."

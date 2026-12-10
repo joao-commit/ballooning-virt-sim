@@ -95,6 +95,7 @@ class Hypervisor:
 
         self.vms.append(vm)
         self.drivers[vm.id] = BalloonDriver(vm)
+        self.validate_vm_limits()
 
     def host_free_memory_gb(self) -> float:
         """Retorna a memoria fisica livre no host, excluindo a reserva.
@@ -113,7 +114,7 @@ class Hypervisor:
 
         Operacao distinta da deflacao do balao: nao toca em
         reclaimed_by_balloon_gb da VM. Respeita o limite configurado da
-        VM e a memoria fisica livre do host.
+        VM, a memoria fisica livre do host e o invariante B + L <= C.
 
         Args:
             vm_id: Identificador da VM beneficiada.
@@ -135,12 +136,20 @@ class Hypervisor:
         if host_free <= 0:
             return 0.0
 
-        headroom = vm.configured_memory_gb - vm.backed_memory_gb
+        # Espaco real para receber backing: C - B - L. O balao ocupado
+        # reduz a capacidade de receber backing, de modo que B + L <= C
+        # seja sempre preservado.
+        headroom = (
+            vm.configured_memory_gb
+            - vm.backed_memory_gb
+            - vm.reclaimed_by_balloon_gb
+        )
         actual = max(0.0, min(amount_gb, headroom, host_free))
 
         if actual > 0.0:
             vm.backed_memory_gb += actual
             self.validate_physical_constraint()
+            self.validate_vm_limits()
 
         return actual
 
@@ -158,6 +167,25 @@ class Hypervisor:
                 f"{self.host_reservation_gb:.2f}GB > total="
                 f"{self.total_ram_gb:.2f}GB"
             )
+
+    def validate_vm_limits(self) -> None:
+        """Garante o invariante B + L <= C para todas as VMs.
+
+        Raises:
+            RuntimeError: Se alguma VM violar o limite B + L <= C.
+        """
+        for vm in self.vms:
+            if (
+                vm.backed_memory_gb + vm.reclaimed_by_balloon_gb
+                > vm.configured_memory_gb + 1e-9
+            ):
+                raise RuntimeError(
+                    "Violacao do limite de memoria da VM "
+                    f"'{vm.id}': backed="
+                    f"{vm.backed_memory_gb:.2f}GB + reclaimed="
+                    f"{vm.reclaimed_by_balloon_gb:.2f}GB > configurado="
+                    f"{vm.configured_memory_gb:.2f}GB."
+                )
 
     def identify_needy(self) -> List[Tuple[VirtualMachine, float]]:
         """Identifica VMs com deficit de backing.
@@ -338,6 +366,7 @@ class Hypervisor:
         self.deflation_ops_total += deflation_ops
 
         self.validate_physical_constraint()
+        self.validate_vm_limits()
 
         return {
             "inflated_total_gb": freed,
