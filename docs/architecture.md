@@ -63,23 +63,23 @@ graph TD
 ### 3.1 `virtual_machine.py`
 **Responsabilidade:** representar o estado e as invariantes de uma única VM. É um "modelo de dados com validação", não contém política de ballooning.
 
-**Atributos:** `id`, `C` (configurada), `B` (respaldada), `D` (demanda), `L` (balão).
+**Atributos:** `id`, `C` (configurada), `m` = `min_memory_gb` (mínimo operacional), `B` (respaldada), `D` (demanda), `L` (balão).
 
 **Interface proposta:**
-* `VM(id, C, B_inicial, D_inicial)` — construtor; valida `0 <= B <= C` e `B + L <= C` (com `L=0` inicialmente).
+* `VM(id, C, B_inicial, D_inicial, m_inicial)` — construtor; valida `0 <= m <= C`, `m <= B_inicial` (piso operacional respeitado no estado inicial) e `B + L <= C` (com `L=0` inicialmente).
 * `atualizar_demanda(nova_D: float)`
-* `inflar(delta: float)` — aplica `B -= delta; L += delta`; levanta exceção se violar pré-condição do modelo de memória.
+* `inflar(delta: float)` — aplica `B -= delta; L += delta`; levanta exceção se violar pré-condição do modelo de memória (`delta <= B - D` e `delta <= B - m`; após a operação `B >= max(D, m)`).
 * `deflar(delta: float)` — aplica `B += delta; L -= delta`; valida contra `H` (recebido como parâmetro) e `C`.
-* `propriedades derivadas:` `disponivel_apps`, `demanda_nao_atendida`, `superavit_recuperavel`, `espaco_configurado_livre`, `deficit_atendivel`.
-* `esta_consistente()` — retorna booleano verificando todos os invariantes do `docs/memory_model.md`.
+* `propriedades derivadas:` `disponivel_apps`, `demanda_nao_atendida`, `superavit_recuperavel` (usa `max(0, min(B - D, B - m))`), `espaco_configurado_livre`, `deficit_atendivel`.
+* `esta_consistente()` — retorna booleano verificando todos os invariantes do `docs/memory_model.md`, incluindo `m <= B <= C` e `0 <= L` com `B + L <= C`.
 
 ### 3.2 `balloon_driver.py`
-**Responsabilidade:** encarna o driver de balão *dentro* de cada VM. Expõe apenas as operações primitivas `inflar` e `deflar`, com validação de pré-condições (memória não necessária à demanda; limite do balão). Não decide quem é doadora ou necessitada.
+**Responsabilidade:** encarna o driver de balão *dentro* de cada VM. Expõe apenas as operações primitivas `inflar` e `deflar`, com validação de pré-condições (memória não necessária à demanda; respeito ao mínimo operacional `m`; limite do balão). Não decide quem é doadora ou necessitada.
 
 **Interface proposta:**
-* `inflar(vm: VM, delta: float)` → bool (True se executado)
+* `inflar(vm: VM, delta: float)` → bool (True se executado); valida `delta <= vm.B - vm.D` e `delta <= vm.B - vm.m`.
 * `deflar(vm: VM, delta: float, host_livre: float)` → bool
-* `superavit_recuperavel(vm: VM)` → float
+* `superavit_recuperavel(vm: VM)` → float (`max(0, min(vm.B - vm.D, vm.B - vm.m))`; respeita demanda e mínimo operacional)
 * `espaco_recebimento(vm: VM)` → float
 
 ### 3.3 `hypervisor.py`
@@ -204,5 +204,8 @@ sequenceDiagram
 
 1. **Critério de desempate entre múltiplas doadoras e múltiplas necessitadas:** o pseudocódigo (`docs/algorithm.md`) adota "maior superávit primeiro" e "maior déficit primeiro". Pode-se optar por alocação proporcional; a decisão afeta métricas mas não a corretude.
 2. **Unidade de granularidade:** GB com valores decimais é aceitável para simulação, mas páginas reais são em KB/GB inteiros. Definir se o simulador trabalha com frações de GB (contínuo) ou quantiza em páginas.
-3. **Mínimo de backing por VM:** o modelo adota `mínimo = 0`. Em sistemas reais, uma VM precisa de um mínimo para boot. Decidir se adicionar parâmetro `min_backing_i`.
-4. **Política de deflação:** quando exatamente desinflar (apenas quando a VM doadora volta a ter demanda, ou também reequilíbrio periódico quando `H > 0`?). Afeta o número de operações e métricas.
+3. **Política de deflação:** quando exatamente desinflar (apenas quando a VM doadora volta a ter demanda, ou também reequilíbrio periódico quando `H > 0`?). Afeta o número de operações e métricas.
+
+> Regras já decididas e, portanto, removidas desta lista de ambiguidades:
+> * Mínimo de backing por VM: definido como `min_memory_gb` (`m_i`) por VM, parte integrante do modelo (`docs/memory_model.md`, seção 9).
+> * Demanda acima do configurado (`D_i > C_i`): não é resolvida pelo ballooning; é não atendível por definição de configuração (`docs/memory_model.md`, seções 4.1 e 8, item 1).
