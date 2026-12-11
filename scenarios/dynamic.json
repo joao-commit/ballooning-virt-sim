@@ -1,57 +1,87 @@
 {
-  "nome": "Cenario B - Dinamico",
-  "descricao": "A demanda das VMs muda ao longo dos ciclos, exigindo inflacao e deflacao do balao. A mesma VM pode ser doadora em um ciclo e necessitada no outro. A sequencia demonstra: (1) inflacao de uma VM doadora com redistribuicao do backing recuperado para uma VM necessitada; (2) aumento posterior da demanda da VM doadora, que depois desinfla o proprio balao, limitado pela memoria fisica livre do host; (3) um novo ciclo de rebalanceamento entre VMs, conforme a demanda oscila.",
+  "name": "dynamic",
+  "description": "Cenário B - Dinâmico: a demanda das VMs muda ao longo dos ciclos, gerando déficits e excedentes entre as VMs. A mesma VM pode ser doadora em um ciclo e necessitada no outro. Demonstra: (1) inflação de uma VM doadora com redistribuição do backing recuperado para uma VM necessitada; (2) aumento posterior da demanda da VM doadora, que depois desinfla o próprio balão, limitado pela memória física livre do host; (3) um novo ciclo de rebalanceamento entre VMs, conforme a demanda oscila.",
+  "cycles": 3,
   "host": {
-    "ram_total_gb": 16,
-    "reserva_host_gb": 2,
-    "backing_max_gb": 14
+    "total_ram_gb": 16.0,
+    "host_reservation_gb": 2.0
   },
-  "vms_iniciais": [
-    { "id": "VM1", "configurada_gb": 6, "respaldada_inicial_gb": 4, "demanda_inicial_gb": 5 },
-    { "id": "VM2", "configurada_gb": 6, "respaldada_inicial_gb": 6, "demanda_inicial_gb": 2 },
-    { "id": "VM3", "configurada_gb": 4, "respaldada_inicial_gb": 4, "demanda_inicial_gb": 3 }
-  ],
-  "ciclos": [
+  "vms": [
     {
-      "ciclo": 1,
-      "descricao": "VM1 demanda 5 GB com 4 GB respaldados (falta 1 GB): e necessitada. VM2 tem 6 GB respaldados e demanda 2 GB (sobra 4 GB): e doadora. VM3 tem 4 GB respaldados e demanda 3 GB (sobra 1 GB): e doadora. O host nao tem memoria livre (H=0).",
-      "demandas_gb": { "VM1": 5, "VM2": 2, "VM3": 3 }
+      "id": "vm-1",
+      "name": "Servidor Web",
+      "configured_memory_gb": 6.0,
+      "min_memory_gb": 1.0,
+      "initial_backed_gb": 4.0
     },
     {
-      "ciclo": 2,
-      "descricao": "A demanda da VM1 cai para 3 GB (VM1 fica com sobra e passa a ser doadora). A demanda da VM2 sobe para 6 GB: a VM doadora do ciclo 1 agora e necessitada e ainda possui um balao inflado de 1 GB. A demanda da VM3 se mantem em 3 GB. O host continua sem memoria livre (H=0); a deflacao do balao da VM2 dependera de memoria fisica liberada por outra doadora.",
-      "demandas_gb": { "VM1": 3, "VM2": 6, "VM3": 3 }
+      "id": "vm-2",
+      "name": "Banco de Dados",
+      "configured_memory_gb": 6.0,
+      "min_memory_gb": 2.0,
+      "initial_backed_gb": 6.0
     },
     {
-      "ciclo": 3,
-      "descricao": "A demanda da VM1 sobe para 5 GB: a VM que recebeu backing no ciclo 1 (e que ficou com balao inflado no ciclo 2) volta a ser necessitada. A demanda da VM2 cai para 2 GB (VM2 volta a ser doadora). A demanda da VM3 se mantem em 3 GB. Demonstracao de rebalanceamento: o backing e o balao se movem entre VMs conforme a demanda oscila.",
-      "demandas_gb": { "VM1": 5, "VM2": 2, "VM3": 3 }
+      "id": "vm-3",
+      "name": "Servidor de Arquivos",
+      "configured_memory_gb": 4.0,
+      "min_memory_gb": 1.0,
+      "initial_backed_gb": 4.0
     }
   ],
-  "resultado_esperado": {
+  "demand_schedule": {
+    "vm-1": [5.0, 3.0, 5.0],
+    "vm-2": [2.0, 6.0, 2.0],
+    "vm-3": [3.0, 3.0, 3.0]
+  },
+  "expected_results": {
     "ciclo_1": {
-      "operacoes": ["inflar(VM2, 1)", "alocar 1 GB para VM1"],
-      "respaldada_final_gb": { "VM1": 5, "VM2": 5, "VM3": 4 },
-      "balao_final_gb": { "VM1": 0, "VM2": 1, "VM3": 0 },
+      "operacoes": ["inflar(vm-2, 1)", "alocar 1 GB para vm-1"],
+      "respaldada_final_gb": {
+        "vm-1": 5,
+        "vm-2": 5,
+        "vm-3": 4
+      },
+      "balao_final_gb": {
+        "vm-1": 0,
+        "vm-2": 1,
+        "vm-3": 0
+      },
       "host_livre_final_gb": 0,
       "demanda_nao_atendida_total_gb": 0,
-      "observacao": "VM2 doa 1 GB via inflacao do balao; o hipervisor redistribui esse backing para VM1. Nao ha transferencia direta entre VMs. O balao fica na VM2 (a verdadeira doadora)."
+      "observacao": "VM2 doa 1 GB via inflação do balão; o hipervisor redistribui esse backing para VM1. Não há transferência direta entre VMs. O balão fica na VM2 (a verdadeira doadora)."
     },
     "ciclo_2": {
-      "operacoes": ["inflar(VM1, 1)", "alocacao para VM2 bloqueada (B2 + L2 = C2, sem espaco para receber backing)", "deflar(VM2, 1) limitada por H=1"],
-      "respaldada_final_gb": { "VM1": 4, "VM2": 6, "VM3": 4 },
-      "balao_final_gb": { "VM1": 1, "VM2": 0, "VM3": 0 },
+      "operacoes": ["inflar(vm-1, 1)", "alocação para vm-2 bloqueada (B2 + L2 = C2, sem espaço para receber backing)", "deflar(vm-2, 1) limitada por H=1"],
+      "respaldada_final_gb": {
+        "vm-1": 4,
+        "vm-2": 6,
+        "vm-3": 4
+      },
+      "balao_final_gb": {
+        "vm-1": 1,
+        "vm-2": 0,
+        "vm-3": 0
+      },
       "host_livre_final_gb": 0,
       "demanda_nao_atendida_total_gb": 0,
-      "observacao": "A demanda da VM2 (ex-doadora) sobe para 6 GB. VM1 doa 1 GB, liberando H=1. Como VM2 ja esta no limite B2+L2=C2, nao pode receber backing diretamente; usa H=1 para desinflar o proprio balao (1 GB), elevando B2 de 5 para 6 e atendendo sua demanda. O balao se move da VM2 para a VM1. A deflacao e limitada pela memoria fisica livre do host (H=1)."
+      "observacao": "A demanda da VM2 (ex-doadora) sobe para 6 GB. VM1 doa 1 GB, liberando H=1. Como VM2 já está no limite B2+L2=C2, não pode receber backing diretamente; usa H=1 para desinflar o próprio balão (1 GB), elevando B2 de 5 para 6 e atendendo sua demanda. O balão se move da VM2 para a VM1. A deflação é limitada pela memória física livre do host (H=1)."
     },
     "ciclo_3": {
-      "operacoes": ["inflar(VM2, 1)", "alocar 1 GB para VM1"],
-      "respaldada_final_gb": { "VM1": 5, "VM2": 5, "VM3": 4 },
-      "balao_final_gb": { "VM1": 1, "VM2": 1, "VM3": 0 },
+      "operacoes": ["inflar(vm-2, 1)", "alocar 1 GB para vm-1"],
+      "respaldada_final_gb": {
+        "vm-1": 5,
+        "vm-2": 5,
+        "vm-3": 4
+      },
+      "balao_final_gb": {
+        "vm-1": 1,
+        "vm-2": 1,
+        "vm-3": 0
+      },
       "host_livre_final_gb": 0,
       "demanda_nao_atendida_total_gb": 0,
-      "observacao": "VM1 volta a ser necessitada (D1=5 > B1=4) e ja possui balao inflado de 1 GB do ciclo anterior. VM2 doa 1 GB, que eh alocado diretamente para VM1 (B1 de 4 para 5). A demanda de VM1 fica atendida sem necessidade de deflacao. O balao permanece em VM1 e um novo balao e criado em VM2."
+      "observacao": "VM1 volta a ser necessitada (D1=5 > B1=4) e já possui balão inflado de 1 GB do ciclo anterior. VM2 doa 1 GB, que é alocado diretamente para VM1 (B1 de 4 para 5). A demanda de VM1 fica atendida sem necessidade de deflação. O balão permanece em VM1 e um novo balão é criado em VM2."
     },
     "resumo": {
       "total_inflacoes": 3,
@@ -59,7 +89,7 @@
       "mem_recuperada_total_gb": 3,
       "host_livre_final_gb": 0,
       "demanda_nao_atendida_total_gb": 0,
-      "observacao": "Todas as operacoes preservam as invariantes: soma(B) = 14 = BACKING_MAX, B_i <= C_i, B_i + L_i <= C_i, H >= 0."
+      "observacao": "Todas as operações preservam as invariantes: soma(B) = 14 = BACKING_MAX, B_i <= C_i, B_i + L_i <= C_i, m_i <= B_i, H >= 0."
     }
   }
 }

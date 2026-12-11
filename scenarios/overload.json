@@ -1,27 +1,47 @@
 {
-  "nome": "Cenario C - Sobrecarga",
-  "descricao": "A demanda total das VMs excede a capacidade fisica disponivel para backing (14 GB). Mesmo com inflacao completa de todas as doadoras possiveis, parte da demanda permanece nao atendida. Demonstrar as limitacoes intrinsecas do memory ballooning.",
+  "name": "overload",
+  "description": "Cenário C - Sobrecarga: a demanda total das VMs excede a capacidade física disponível para backing (BACKING_MAX = 14 GB). Mesmo com inflação completa de todas as doadoras possíveis, parte da demanda permanece não atendida. Demonstrar as limitações intrínsecas do memory ballooning.",
+  "cycles": 1,
   "host": {
-    "ram_total_gb": 16,
-    "reserva_host_gb": 2,
-    "backing_max_gb": 14
+    "total_ram_gb": 16.0,
+    "host_reservation_gb": 2.0
   },
-  "vms_iniciais": [
-    { "id": "VM1", "configurada_gb": 6, "respaldada_inicial_gb": 4, "demanda_inicial_gb": 6 },
-    { "id": "VM2", "configurada_gb": 6, "respaldada_inicial_gb": 6, "demanda_inicial_gb": 6 },
-    { "id": "VM3", "configurada_gb": 4, "respaldada_inicial_gb": 4, "demanda_inicial_gb": 6 }
-  ],
-  "ciclos": [
+  "vms": [
     {
-      "ciclo": 1,
-      "descricao": "Todas as VMs demandam no maximo de sua configuracao. Soma das demandas = 18 GB > BACKING_MAX = 14 GB. Nao ha memoria fisica livre (H=0) e nao ha superavit recuperavel (todas estao com B <= D ou B = D).",
-      "demandas_gb": { "VM1": 6, "VM2": 6, "VM3": 6 }
+      "id": "vm-1",
+      "name": "VM de Carga Alta 1",
+      "configured_memory_gb": 6.0,
+      "min_memory_gb": 2.0,
+      "initial_backed_gb": 6.0
+    },
+    {
+      "id": "vm-2",
+      "name": "VM de Carga Alta 2",
+      "configured_memory_gb": 6.0,
+      "min_memory_gb": 2.0,
+      "initial_backed_gb": 6.0
+    },
+    {
+      "id": "vm-3",
+      "name": "VM de Carga Alta 3",
+      "configured_memory_gb": 4.0,
+      "min_memory_gb": 1.0,
+      "initial_backed_gb": 4.0
     }
   ],
-  "resultado_esperado": {
+  "demand_schedule": {
+    "vm-1": [6.0],
+    "vm-2": [6.0],
+    "vm-3": [6.0]
+  },
+  "expected_results": {
     "inflacoes": 0,
     "deflacoes": 0,
-    "respaldada_final_gb": { "VM1": 4, "VM2": 6, "VM3": 4 },
+    "respaldada_final_gb": {
+      "vm-1": 4,
+      "vm-2": 6,
+      "vm-3": 4
+    },
     "host_livre_final_gb": 0,
     "demanda_nao_atendida_total_gb": 4,
     "demanda_nao_atendida_detalhe_gb": {
@@ -29,6 +49,6 @@
       "nao_atendido_por_capacidade_fisica_gb": 2
     },
     "taxa_atendimento": 0.7777777777777778,
-    "observacao": "Teto fisico: somente 14 GB podem estar respaldados. A soma das demandas e 18 GB, logo pelo menos 4 GB ficarao nao atendidos independentemente do balao. Detalhamento: VM3 demanda 6 GB com configuracao de 4 GB (2 GB acima do configurado, nao atendivel por definicao); VM1 demanda 6 GB (dentro da configuracao) com apenas 4 GB respaldados (2 GB nao atendidos por falta de capacidade fisica, H=0 e sem doadoras com superavit). O ballooning nao cria memoria fisica; apenas a redistribui."
+    "observacao": "Teto físico: somente 14 GB podem estar respaldados. A soma das demandas é 18 GB, logo pelo menos 4 GB ficarão não atendidos independentemente do balão. Detalhamento: VM3 demanda 6 GB com configuração de 4 GB (2 GB acima do configurado, não atendível por definição); VM1 demanda 6 GB (dentro da configuração) com apenas 4 GB respaldados (2 GB não atendidos por falta de capacidade física, H=0 e sem doadoras com superávit). O ballooning não cria memória física; apenas a redistribui."
   }
 }
