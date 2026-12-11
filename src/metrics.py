@@ -39,6 +39,7 @@ class MetricsCollector:
         inflation_ops: int,
         deflation_ops: int,
         allocation_ops: int,
+        operations: Optional[List[str]] = None,
     ) -> None:
         """Registra as metricas de um ciclo.
 
@@ -50,6 +51,7 @@ class MetricsCollector:
             inflation_ops: Numero de operacoes de inflacao no ciclo.
             deflation_ops: Numero de operacoes de deflacao no ciclo.
             allocation_ops: Numero de operacoes de alocacao de backing no ciclo.
+            operations: Lista de strings descrevendo cada operacao do ciclo.
         """
         total_backed = sum(v.backed_memory_gb for v in vms)
         total_demand = sum(v.current_demand_gb for v in vms)
@@ -85,6 +87,7 @@ class MetricsCollector:
             "inflation_ops": inflation_ops,
             "deflation_ops": deflation_ops,
             "allocation_ops": allocation_ops,
+            "operations": operations if operations is not None else [],
             "per_vm": per_vm,
         }
         self.cycle_records.append(record)

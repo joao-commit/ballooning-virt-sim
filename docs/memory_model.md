@@ -48,29 +48,61 @@ nunca mais — isso evitaria a dupla contagem.
 1. **Sem valores negativos**: nenhuma quantidade de memória pode ser negativa.
 2. **Limite superior do backing**: `backed_memory_gb <= configured_memory_gb`.
 3. **Limite inferior do backing**: `backed_memory_gb >= min_memory_gb`.
-4. **Restrição física do host**:
+4. **Invariante B + L <= C**: para cada VM, a soma do backing físico atualmente
+   respaldado (`backed_memory_gb`, representado por B) mais a memória
+   atualmente ocupada pelo balão (`reclaimed_by_balloon_gb`, representado por L)
+   nunca pode exceder a memória configurada da VM (`configured_memory_gb`,
+   representado por C):
+   ```
+   B + L <= C
+   ```
+   Esse invariante é verificado pelo hipervisor após cada operação e garante
+   que a memória doada ao balão já saiu do backing, evitando dupla contagem.
+5. **Restrição física do host**:
    ```
    sum(backed_de_todas_as_VMs) + host_reservation_gb <= total_ram_gb
    ```
-5. **Déficit de uma VM**: `max(0, current_demand_gb - backed_memory_gb)`.
-6. **Excedente de uma VM**: `max(0, backed_memory_gb - current_demand_gb)`.
-7. **Máximo recuperável de uma VM (dona)**:
+6. **Demanda não atendida total (NA)**:
    ```
-   max(0, min(backed - demanda, backed - min_memoria))
+   NA = max(0, current_demand_gb - backed_memory_gb)
    ```
-   Isso garante que não se recupere memória necessária para a demanda da
-   VM doadora nem que se desça abaixo do mínimo.
-8. **Inflação do balão**: reduz o `backed_memory_gb` da VM doadora e
-   aumenta seu `reclaimed_by_balloon_gb`. A memória doada volta ao pool
-   livre do host.
-9. **Deflação do balão**: devolve somente memória previamente doada pela
-   própria VM (`reclaimed_by_balloon_gb`), aumentando o `backed_memory_gb`
-   e diminuindo o `reclaimed_by_balloon_gb`. Nunca representa alocação de
-   memória de outra VM.
-10. **Alocação de backing pelo hipervisor**: operação distinta da deflação,
+   Indica quanto da demanda declarada da VM ficou sem backing físico. Inclui
+   tanto a parcela acima do limite configurado quanto a parcela dentro do
+   configurado que não pôde ser atendida.
+7. **Parcela acima do configurado**:
+   ```
+   max(0, current_demand_gb - configured_memory_gb)
+   ```
+   Parte da demanda que excede o limite configurado da VM. É impossível de
+   atender por ballooning, pois o backing nunca pode exceder `configured_memory_gb`.
+8. **Déficit atendível (Nec)**:
+   ```
+   Nec = max(0, min(current_demand_gb, configured_memory_gb) - backed_memory_gb)
+   ```
+   Parte da demanda não atendida que está dentro do limite configurado e,
+   portanto, pode ser coberta recuperando ou realocando backing físico. É a
+   grandeza usada pelo hipervisor para decidir inflação e redistribuição.
+9. **Excedente de uma VM**: `max(0, backed_memory_gb - current_demand_gb)`.
+10. **Máximo recuperável de uma VM (dona)**:
+    ```
+    max(0, min(backed - demanda, backed - min_memoria))
+    ```
+    Isso garante que não se recupere memória necessária para a demanda da
+    VM doadora nem que se desça abaixo do mínimo.
+11. **Inflação do balão**: reduz o `backed_memory_gb` da VM doadora e
+    aumenta seu `reclaimed_by_balloon_gb`. A memória doada volta ao pool
+    livre do host.
+12. **Deflação do balão**: devolve somente memória previamente doada pela
+    própria VM (`reclaimed_by_balloon_gb`), aumentando o `backed_memory_gb`
+    e diminuindo o `reclaimed_by_balloon_gb`. Nunca representa alocação de
+    memória de outra VM.
+13. **Alocação de backing pelo hipervisor**: operação distinta da deflação,
     que aloca memória física livre do host a uma VM necessitada, respeitando
     o limite configurado da VM e a memória livre do host. Não altera o
-    `reclaimed_by_balloon_gb` da VM beneficiada.
+    `reclaimed_by_balloon_gb` da VM beneficiada. O espaço real para receber
+    nova alocação é `C - B - L`, ou seja, `configured_memory_gb -
+    backed_memory_gb - reclaimed_by_balloon_gb`, preservando o invariante
+    `B + L <= C`.
 
 ## Memória Livre Host vs Memória Disponível na VM (reforço)
 

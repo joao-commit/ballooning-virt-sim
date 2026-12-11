@@ -143,6 +143,7 @@ class Simulator:
                 inflation_ops=result["inflation_ops"],
                 deflation_ops=result["deflation_ops"],
                 allocation_ops=result["allocation_ops"],
+                operations=result.get("operations", []),
             )
 
         return metrics

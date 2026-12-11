@@ -114,13 +114,19 @@ def _generate_charts(
     )
     plt.close(fig)
 
-    # Grafico 3: Evolucao da memoria recuperada pelo balao.
+    # Grafico 3: Evolucao do balao atualmente inflado por VM (L atual).
+    # Mostra o estado do balao em cada ciclo, nao o total historico acumulado.
     fig, ax = plt.subplots(figsize=(8, 5))
     for vm_id, values in data["reclaimed_by_vm"].items():
-        ax.plot(cycles, values, marker="o", label=vm_id)
+        ax.plot(
+            cycles,
+            values,
+            marker="o",
+            label=f"{vm_id} - balao atualmente inflado (GB)",
+        )
     ax.set_xlabel("Ciclo")
-    ax.set_ylabel("Memoria recuperada pelo balao (GB)")
-    ax.set_title(f"{scenario_name} - Memoria Recuperada pelo Balloon")
+    ax.set_ylabel("Balcao atualmente inflado (GB)")
+    ax.set_title(f"{scenario_name} - Balcao Atualmente Inflado por VM")
     ax.legend()
     ax.grid(True, alpha=0.3)
     fig.tight_layout()
@@ -198,6 +204,7 @@ def run_scenario(scenario_name: str) -> None:
                 f"{rec['total_unmet_gb']:.2f}",
                 f"{rec['service_rate'] * 100:.1f}%",
                 str(rec["inflation_ops"]),
+                str(rec["deflation_ops"]),
                 str(rec["allocation_ops"]),
             ]
         )
@@ -213,6 +220,7 @@ def run_scenario(scenario_name: str) -> None:
                 "Nao Atendida (GB)",
                 "Taxa Atendimento",
                 "Inflacoes",
+                "Deflacoes",
                 "Alocacoes",
             ],
             cycle_rows,
@@ -223,12 +231,20 @@ def run_scenario(scenario_name: str) -> None:
     print_header("Operacoes Realizadas pelo Hipervisor (Com Memory Ballooning)")
     for rec in with_b.cycle_records:
         infl = rec["inflation_ops"]
+        defl = rec["deflation_ops"]
         aloc = rec["allocation_ops"]
-        if infl > 0 or aloc > 0:
-            print(
-                f"Ciclo {rec['cycle']}: {infl} inflacao(oes), "
-                f"{aloc} alocacao(oes) de backing"
-            )
+        if infl > 0 or defl > 0 or aloc > 0:
+            partes = []
+            if infl > 0:
+                partes.append(f"{infl} inflacao(oes)")
+            if defl > 0:
+                partes.append(f"{defl} deflacao(oes)")
+            if aloc > 0:
+                partes.append(f"{aloc} alocacao(oes) de backing")
+            print(f"Ciclo {rec['cycle']}: " + ", ".join(partes))
+            for op in rec.get("operations", []):
+                if op.startswith("DEFLATE"):
+                    print(f"  {op}")
         else:
             print(f"Ciclo {rec['cycle']}: sem operacoes de ballooning")
 

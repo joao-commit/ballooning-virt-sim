@@ -128,9 +128,10 @@ utilizando os arquivos JSON aprovados em `scenarios/`.
 
 Interpretacao objetiva:
 
-- **basic**: VM1 tem deficit de 1 GB e VM2 tem excedente. O ballooning
-  recupera 1 GB via inflacao e realoca para VM1, reduzindo a demanda
-  nao atendida de 1.0 GB (baseline) para 0.0 GB.
+- **basic**: VM1 começa com backing 4 GB e demanda 5 GB (déficit de 1 GB);
+  VM2 tem excedente. O ballooning recupera 1 GB via inflação do balão de
+  VM2 e realoca para VM1 (1 inflação e 1 alocação de backing), reduzindo
+  a demanda não atendida de 1.0 GB (baseline) para 0.0 GB.
 - **dynamic**: demanda flutua entre 3 ciclos (C=6/6/4 GB, backing
   inicial 4/6/4 GB). O ballooning atende 100% da demanda em todos os
   ciclos (3 inflacoes, 1 deflacao, 2 alocacoes). No baseline, a VM1 fica
