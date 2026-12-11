@@ -774,6 +774,135 @@ def test_dynamic_scenario_deflation_sequence():
 
 
 # ---------------------------------------------------------------------------
+# Integracao: cenario dinamico carregado via Simulator a partir do JSON
+# ---------------------------------------------------------------------------
+
+def test_dynamic_scenario_integration_via_json():
+    """Carrega scenarios/dynamic.json via Simulator e valida ciclo a ciclo.
+
+    Valida:
+      1. backing e memoria recuperada pelo balao de cada VM;
+      2. memoria livre do host (H) e demanda nao atendida (NA);
+      3. quantidades de inflacao, alocacao e deflacao por ciclo;
+      4. invariantes B + L <= C para cada VM e soma(B) + reserva <= RAM total.
+
+    Nao reconstrói as VMs manualmente: carrega o proprio arquivo JSON
+    usado na execucao real.
+    """
+    sim = Simulator("scenarios/dynamic.json")
+    with_b, without_b = sim.run_comparison()
+
+    assert len(with_b.cycle_records) == sim.cycles == 3
+    assert len(without_b.cycle_records) == sim.cycles == 3
+
+    # Mapa id -> configuracao para recuperar C de cada VM.
+    cfg_by_id = {cfg["id"]: cfg for cfg in sim.vm_configs}
+
+    # Esperados ciclo a ciclo (modelo aprovado, feature/modelagem).
+    expected = [
+        {
+            "cycle": 1,
+            "demand": {"vm-1": 5.0, "vm-2": 2.0, "vm-3": 3.0},
+            "backed": {"vm-1": 5.0, "vm-2": 5.0, "vm-3": 4.0},
+            "reclaimed": {"vm-1": 0.0, "vm-2": 1.0, "vm-3": 0.0},
+            "unmet": 0.0,
+            "host_free": 0.0,
+            "inflation_ops": 1,
+            "allocation_ops": 1,
+            "deflation_ops": 0,
+        },
+        {
+            "cycle": 2,
+            "demand": {"vm-1": 3.0, "vm-2": 6.0, "vm-3": 3.0},
+            "backed": {"vm-1": 4.0, "vm-2": 6.0, "vm-3": 4.0},
+            "reclaimed": {"vm-1": 1.0, "vm-2": 0.0, "vm-3": 0.0},
+            "unmet": 0.0,
+            "host_free": 0.0,
+            "inflation_ops": 1,
+            "allocation_ops": 0,
+            "deflation_ops": 1,
+        },
+        {
+            "cycle": 3,
+            "demand": {"vm-1": 5.0, "vm-2": 2.0, "vm-3": 3.0},
+            "backed": {"vm-1": 5.0, "vm-2": 5.0, "vm-3": 4.0},
+            "reclaimed": {"vm-1": 1.0, "vm-2": 1.0, "vm-3": 0.0},
+            "unmet": 0.0,
+            "host_free": 0.0,
+            "inflation_ops": 1,
+            "allocation_ops": 1,
+            "deflation_ops": 0,
+        },
+    ]
+
+    total_inflation = 0
+    total_allocation = 0
+    total_deflation = 0
+
+    for rec, exp in zip(with_b.cycle_records, expected):
+        assert rec["cycle"] == exp["cycle"]
+        assert rec["total_unmet_gb"] == exp["unmet"]
+        assert rec["host_free_gb"] == exp["host_free"]
+        assert rec["inflation_ops"] == exp["inflation_ops"]
+        assert rec["allocation_ops"] == exp["allocation_ops"]
+        assert rec["deflation_ops"] == exp["deflation_ops"]
+
+        total_inflation += rec["inflation_ops"]
+        total_allocation += rec["allocation_ops"]
+        total_deflation += rec["deflation_ops"]
+
+        # Por ciclo: backing, reclaimed, demanda de cada VM.
+        for vm_id in ("vm-1", "vm-2", "vm-3"):
+            data = rec["per_vm"][vm_id]
+            cfg = cfg_by_id[vm_id]
+            configured = cfg["configured_memory_gb"]
+
+            assert data["demand_gb"] == exp["demand"][vm_id], (
+                f"Ciclo {rec['cycle']}, {vm_id}: demanda "
+                f"{data['demand_gb']} != {exp['demand'][vm_id]}"
+            )
+            assert data["backed_gb"] == exp["backed"][vm_id], (
+                f"Ciclo {rec['cycle']}, {vm_id}: backed "
+                f"{data['backed_gb']} != {exp['backed'][vm_id]}"
+            )
+            assert data["inflated_gb"] == exp["reclaimed"][vm_id], (
+                f"Ciclo {rec['cycle']}, {vm_id}: reclaimed "
+                f"{data['inflated_gb']} != {exp['reclaimed'][vm_id]}"
+            )
+
+            # Invariante B + L <= C para cada VM.
+            assert (
+                data["backed_gb"] + data["inflated_gb"]
+                <= configured + 1e-9
+            ), (
+                f"Ciclo {rec['cycle']}, {vm_id}: "
+                f"B={data['backed_gb']} + L={data['inflated_gb']} > C={configured}"
+            )
+
+    # Invariante física do host: soma(B) + reserva <= RAM total.
+    for rec in with_b.cycle_records:
+        assert (
+            rec["total_backed_gb"] + sim.host_reservation_gb
+            <= sim.total_ram_gb + 1e-9
+        ), (
+            f"Ciclo {rec['cycle']}: soma(B) + reserva excede RAM total"
+        )
+        assert rec["host_free_gb"] >= 0.0
+
+    # Totais do cenario.
+    assert total_inflation == 3
+    assert total_allocation == 2
+    assert total_deflation == 1
+
+    # Modo baseline (sem ballooning): nenhuma operacao.
+    for rec in without_b.cycle_records:
+        assert rec["inflation_ops"] == 0
+        assert rec["allocation_ops"] == 0
+        assert rec["deflation_ops"] == 0
+        assert rec["host_free_gb"] == 0.0
+
+
+# ---------------------------------------------------------------------------
 # Logica de recuperacao: usar memoria livre do host primeiro, inflacao apenas
 # para o restante (correcao do hipervisor)
 # ---------------------------------------------------------------------------

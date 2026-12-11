@@ -112,15 +112,33 @@ restrição física do host, preservação da demanda de VMs doadoras,
 comportamento sem memória livre, determinismo da redistribuição e
 execução dos três cenários nos dois modos.
 
-## Resultados esperados (ilustrativos)
+## Resultados experimentais (consolidados)
 
-- **basic**: demanda estável com memória suficiente; sem déficits, sem
-  operações de balão; taxa de atendimento 100 % nos dois modos.
-- **dynamic**: demanda flutuante; o balonamento redistribui memória e
-  reduz/elimina a demanda não atendida em relação ao modo sem balão.
-- **overload**: demanda total excede a memória física disponível; não há
-  memória livre nem doadores, então o balonamento não pode aliviar o
-  déficit (resultado idêntido e honesto nos dois modos).
+Resultado das execucoes com o codigo da branch `feature/implementacao`,
+utilizando os arquivos JSON aprovados em `scenarios/`.
+
+| Cenario | Modo | Ciclos | NA final (GB) | Taxa atendimento | Inflacoes | Deflacoes | Alocacoes |
+|---------|------|--------|---------------|------------------|-----------|-----------|-----------|
+| basic | com ballooning | 3 | 0.0 | 100.0% | 1 | 0 | 1 |
+| basic | sem ballooning | 3 | 1.0 | 90.0% | 0 | 0 | 0 |
+| dynamic | com ballooning | 3 | 0.0 | 100.0% | 3 | 1 | 2 |
+| dynamic | sem ballooning | 3 | 1.0 | 90.0% | 0 | 0 | 0 |
+| overload | com ballooning | 5 | 4.0 | 77.8% | 0 | 0 | 0 |
+| overload | sem ballooning | 5 | 4.0 | 77.8% | 0 | 0 | 0 |
+
+Interpretacao objetiva:
+
+- **basic**: VM1 tem deficit de 1 GB e VM2 tem excedente. O ballooning
+  recupera 1 GB via inflacao e realoca para VM1, reduzindo a demanda
+  nao atendida de 1.0 GB (baseline) para 0.0 GB.
+- **dynamic**: demanda flutua entre 3 ciclos (C=6/6/4 GB, backing
+  inicial 4/6/4 GB). O ballooning atende 100% da demanda em todos os
+  ciclos (3 inflacoes, 1 deflacao, 2 alocacoes). No baseline, a VM1 fica
+  com 1.0 GB nao atendido no ciclo 1 (90.0%). O mesmo balao e inflado
+  em um ciclo e desinflado em outro conforme a demanda oscila.
+- **overload**: demanda total (18 GB) excede a capacidade fisica de
+  backing (14 GB). Nenhum modo cria memoria fisica: ambos atendem 14 GB
+  e deixam 4.0 GB nao atendidos (77.8%), com 0 operacoes de ballooning.
 
 ## Restrições de trabalho
 
