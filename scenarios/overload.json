@@ -14,7 +14,7 @@
   "ciclos": [
     {
       "ciclo": 1,
-      "descricao": "Todas as VMs demandam no maximo de sua configuracao. Soma das demandas = 18 GB > BACKING_MAX = 14 GB. Nao ha memoria fisica livre (H=0) e nao ha superavit recuperavel (todas estao com B <= D ou B = D).",
+      "descricao": "VM1 e VM2 demandam 6 GB (o maximo de suas configuracoes); VM3 demanda 6 GB, acima da configuracao de 4 GB. Soma das demandas = 18 GB > BACKING_MAX = 14 GB. Nao ha memoria fisica livre (H=0) e nao ha superavit recuperavel (todas estao com B <= D ou B = D).",
       "demandas_gb": { "VM1": 6, "VM2": 6, "VM3": 6 }
     }
   ],
@@ -22,9 +22,14 @@
     "inflacoes": 0,
     "deflacoes": 0,
     "respaldada_final_gb": { "VM1": 4, "VM2": 6, "VM3": 4 },
+    "balao_final_gb": { "VM1": 0, "VM2": 0, "VM3": 0 },
     "host_livre_final_gb": 0,
     "demanda_nao_atendida_total_gb": 4,
+    "demanda_nao_atendida_detalhe_gb": {
+      "acima_do_configurado_gb": 2,
+      "nao_atendido_por_capacidade_fisica_gb": 2
+    },
     "taxa_atendimento": 0.7777777777777778,
-    "observacao": "Teto fisico: somente 14 GB podem estar respaldados. A soma das demandas e 18 GB, logo pelo menos 4 GB ficarao nao atendidos independentemente do balão. O ballooning nao cria memoria fisica; apenas a redistribui."
+    "observacao": "Teto fisico: somente 14 GB podem estar respaldados. A demanda atendivel total e soma(min(D_i, C_i)) = 6 + 6 + 4 = 16 GB > 14 GB, logo 2 GB ficam nao atendidos por capacidade fisica. Alem disso, VM3 demanda 6 GB com configuracao de 4 GB (2 GB acima do configurado, nao atendivel por definicao). Total nao atendido: 2 + 2 = 4 GB. Detalhamento adicional: VM1 demanda 6 GB (dentro da configuracao) com apenas 4 GB respaldados; H=0 e nao ha doadoras com superavit. O ballooning nao cria memoria fisica; apenas a redistribui."
   }
 }

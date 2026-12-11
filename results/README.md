@@ -8,5 +8,5 @@ Saídas esperadas por ciclo e por simulação completa:
 * Memória livre no host.
 * Demanda não atendida.
 * Taxa de atendimento da demanda.
-* Quantidade de operações de inflação e deflação.
+* Quantidade de operações de inflação, deflação e alocação direta de backing.
 * Eficiência de utilização da memória física.

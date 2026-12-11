@@ -70,8 +70,9 @@ graph TD
 * `atualizar_demanda(nova_D: float)`
 * `inflar(delta: float)` — aplica `B -= delta; L += delta`; levanta exceção se violar pré-condição do modelo de memória.
 * `deflar(delta: float)` — aplica `B += delta; L -= delta`; valida contra `H` (recebido como parâmetro) e `C`.
-* `propriedades derivadas:` `disponivel_apps`, `demanda_nao_atendida`, `superavit_recuperavel`, `espaco_configurado_livre`, `deficit_atendivel`.
-* `esta_consistente()` — retorna booleano verificando todos os invariantes do `docs/memory_model.md`.
+* `propriedades derivadas:` `disponivel_apps = B`, `demanda_nao_atendida = max(0, D-B)`, `superavit_recuperavel = max(0, B-D)`, `espaco_recebimento = max(0, C-B-L)`, `deficit_atendivel = max(0, min(D,C)-B)`.
+* `esta_consistente()` — retorna booleano verificando todos os invariantes do `docs/memory_model.md`, inclusive `B + L <= C`.
+* `B` e `L` são persistentes entre ciclos; o construtor apenas define o estado inicial com `L = 0`.
 
 ### 3.2 `balloon_driver.py`
 **Responsabilidade:** encarna o driver de balão *dentro* de cada VM. Expõe apenas as operações primitivas `inflar` e `deflar`, com validação de pré-condições (memória não necessária à demanda; limite do balão). Não decide quem é doadora ou necessitada.
@@ -80,7 +81,7 @@ graph TD
 * `inflar(vm: VM, delta: float)` → bool (True se executado)
 * `deflar(vm: VM, delta: float, host_livre: float)` → bool
 * `superavit_recuperavel(vm: VM)` → float
-* `espaco_recebimento(vm: VM)` → float
+* `espaco_recebimento(vm: VM)` → float (`max(0, C - B - L)`)
 
 ### 3.3 `hypervisor.py`
 **Responsabilidade:** detém a política global de rebalanceamento. Identifica doadoras e necessitadas, ordena alocações, chama o driver de balão e controla o uso da memória física livre do host. Não sabe como as métricas são armazenadas (delega ao `metrics.py`).
@@ -88,9 +89,9 @@ graph TD
 **Interface proposta:**
 * `Hipervisor(vms: list[VM], backing_max: float)`
 * `memoria_livre_host()` → float
-* `identificar_doadoras()` → list[VM] (ordenadas por superávit decrescente)
-* `identificar_necessitadas()` → list[VM] (ordenadas por déficit decrescente)
-* `executar_ciclo(demandas: dict[id, float])` → None (executa as 8 etapas do algoritmo)
+* `identificar_doadoras()` → list[VM] (ordenadas por superávit decrescente; empate por `id`)
+* `identificar_necessitadas()` → list[VM] (ordenadas por déficit atendível decrescente; empate por `id`)
+* `executar_ciclo(demandas: dict[id, float])` → None (executa as 7 etapas do algoritmo: atualizar demandas, calcular `H`, classificar, usar `H` existente, recuperar apenas o necessário, alocar/deflacionar e registrar métricas)
 
 ### 3.4 `simulator.py`
 **Responsabilidade:** orquestração de simulações completas. Carrega um cenário de `scenarios/`, avança ciclo a ciclo aplicando a sequência de demandas, aciona o hipervisor, coleta métricas e grava saídas em `results/`.
@@ -154,8 +155,9 @@ main.py
       └── simulator.iniciar(cenario)
             └── para cada ciclo:
                   hypervisor.executar_ciclo(demandas_do_ciclo)
-                        ├─ balloon_driver.inflar(vm, delta)   → altera VM.B, VM.L
-                        └─ balloon_driver.deflar(vm, delta)   → altera VM.B, VM.L
+                        ├─ balloon_driver.inflar(vm, delta)   → altera VM.B, VM.L (recupera H)
+                        ├─ hypervisor.alocar(vm, delta)        → altera VM.B, H (respeita C-B-L)
+                        └─ balloon_driver.deflar(vm, delta)    → altera VM.B, VM.L (consome H)
                   metrics.registrar_ciclo(...)
             └── resultados → results/ (CSV/texto)
 ```
@@ -175,16 +177,19 @@ sequenceDiagram
     participant MET as metrics.py
 
     SIM->>HYP: executar_ciclo(demandas)
-    HYP->>HYP: identificar doadoras (S_i > 0)
-    HYP->>HYP: identificar necessitadas (Nec_i > 0)
-    loop enquanto houver déficit e superávit
-        HYP->>BD: inflar(doadora, delta)
+    HYP->>HYP: identificar doadoras (S_i > 0) e necessitadas (Nec_i > 0)
+    HYP->>HYP: ordenar por maior S_i / maior Nec_i (empate: id)
+    HYP->>HYP: usar H existente para alocação direta (limite C-B-L)
+    loop enquanto a_recuperar > 0 e houver doadora com superávit
+        HYP->>BD: inflar(doadora, min(S_i, a_recuperar))
         BD->>VM: B -= delta; L += delta
         VM-->>BD: estado atualizado
-        HYP->>HYP: redistribuir H para necessitada (B += delta; H -= delta)
     end
-    HYP->>BD: deflar(vm, delta)  (quando apropriado)
-    BD->>VM: B += delta; L -= delta
+    HYP->>HYP: distribuir H por alocação direta (B += delta; H -= delta; limite C-B-L)
+    opt deflação necessária (L_i > 0, D_i > B_i, H > 0)
+        HYP->>BD: deflar(vm, delta)
+        BD->>VM: B += delta; L -= delta
+    end
     HYP-->>SIM: ciclo concluído
     SIM->>MET: registrar_ciclo(...)
     MET-->>SIM: métricas do ciclo
@@ -200,9 +205,16 @@ sequenceDiagram
 
 ---
 
-## 7. Ambiguidades a resolver antes da implementação
+## 7. Decisões de modelagem fixadas
 
-1. **Critério de desempate entre múltiplas doadoras e múltiplas necessitadas:** o pseudocódigo (`docs/algorithm.md`) adota "maior superávit primeiro" e "maior déficit primeiro". Pode-se optar por alocação proporcional; a decisão afeta métricas mas não a corretude.
-2. **Unidade de granularidade:** GB com valores decimais é aceitável para simulação, mas páginas reais são em KB/GB inteiros. Definir se o simulador trabalha com frações de GB (contínuo) ou quantiza em páginas.
-3. **Mínimo de backing por VM:** o modelo adota `mínimo = 0`. Em sistemas reais, uma VM precisa de um mínimo para boot. Decidir se adicionar parâmetro `min_backing_i`.
-4. **Política de deflação:** quando exatamente desinflar (apenas quando a VM doadora volta a ter demanda, ou também reequilíbrio periódico quando `H > 0`?). Afeta o número de operações e métricas.
+Estas decisões são normativas e devem ser idênticas em `docs/memory_model.md`, `docs/algorithm.md` e nos cenários JSON:
+
+1. **Granularidade:** GB contínuo; não há quantização em páginas nesta etapa. Os cenários canônicos usam inteiros em GB por simplicidade.
+2. **Backing mínimo:** `0 GB`; não há parâmetro `min_backing_i`.
+3. **Desempate:** maior superávit recuperável para doadoras, maior déficit atendível para necessitadas; empates pelo `id` crescente. Sem alocação proporcional ou round-robin.
+4. **Política de deflação:** somente quando `L_i > 0`, `D_i > B_i` e `H > 0`; nunca para "limpar" balão de VM com demanda atendida. Se `B_i + L_i = C_i`, a deflação do próprio balão é o único caminho para aumentar `B_i`, e o algoritmo pode inflar uma doadora para criar o `H` necessário.
+5. **Limite de alocação direta:** `Esp_i = max(0, C_i - B_i - L_i)`, pois o balão ocupa parte da memória configurada.
+6. **Demanda acima do configurado:** `D_i > C_i` não é atendível acima de `C_i`; o excedente é reportado separadamente do não atendimento por limitação física.
+7. **Persistência:** `B_i` e `L_i` persistem entre ciclos; não há transferência direta VM→VM, apenas `VM doadora → H → VM necessitada`.
+
+**Fora do escopo desta etapa:** código Python, testes, resultados experimentais, paginação/fragmentação, swap do guest, reconfiguração de `C_i` e backing mínimo.

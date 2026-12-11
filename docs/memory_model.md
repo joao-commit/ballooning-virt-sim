@@ -9,13 +9,13 @@
 
 ## 1. Conceitos fundamentais e diferenciação de memórias
 
-O modelo distingue claramente três grandezas por máquina virtual (VM). Essa diferenciação é obrigatória para coerência matemática do simulador.
+O modelo distingue claramente três grandezas de memória por máquina virtual (VM) — configurada (`C_i`), respaldada (`B_i`) e disponível para aplicações (`E_i`) — além do tamanho do balão (`L_i`). Essa diferenciação é obrigatória para coerência matemática do simulador.
 
 | Conceito | Símbolo | Significado | Restrição |
 |---|---|---|---|
 | **Memória configurada** | `C_i` | Quantidade máxima de memória que o sistema operacional convidado (guest) acredita possuir. É o teto de alocação interna da VM. | `0 <= B_i + L_i <= C_i` |
-| **Memória respaldada (backing)** | `B_i` | Páginas de memória física do host atualmente alocadas/mapeadas para a VM `i`. É a memória física que sustenta a VM. | `0 <= B_i <= C_i` |
-| **Memória disponível para aplicações** | `E_i` | Parte da memória respaldada que o guest pode entregar às aplicações. Páginas alocadas ao driver de balão não estão disponíveis. | `E_i = B_i` (veja seção 3) |
+| **Memória respaldada (backing)** | `B_i` | Memória física do host atualmente alocada/mapeada para a VM `i`. É a memória física que o host disponibiliza à VM e que sustenta suas páginas. Não é, necessariamente, a memória livre das aplicações convidadas. | `0 <= B_i <= C_i` |
+| **Memória disponível para aplicações** | `E_i` | Parte do backing que o guest pode entregar às aplicações. Páginas alocadas ao driver de balão já tiveram o backing físico retirado (foram recuperadas) e, portanto, não contam em `B_i` nem estão disponíveis para aplicações. | `E_i = B_i` (veja seção 3) |
 
 > **Regra de ouro:** o hipervisor **não transfere memória diretamente de uma VM para outra**. O que ocorre é: o hipervisor recupera páginas físicas de uma VM doadora (elas tornam-se memória livre do host) e, em seguida, usa essa memória livre do host para respaldar páginas de uma VM necessitada que já possui capacidade configurada (`C_i`) disponível.
 
@@ -29,9 +29,9 @@ Cada VM `i` é modelada pelos seguintes atributos de estado:
 |---|---|---|---|
 | Identificador | `id` | string | `VM1`, `VM2`, `VM3` |
 | Memória configurada | `C_i` | GB (constante) | Teto da VM; não muda durante a execução |
-| Memória respaldada | `B_i` | GB | Páginas físicas do host alocadas à VM |
-| Demanda das aplicações | `D_i` | GB | Memória que as aplicações dentro do guest solicitam no ciclo atual |
-| Tamanho do balão | `L_i` | GB | Memória alocada pelo driver de balão dentro do guest; indisponível para aplicações e sem backing físico após recuperação |
+| Memória respaldada | `B_i` | GB | Páginas físicas do host alocadas à VM. Representa a memória física que o host disponibiliza à VM; não é a memória livre das aplicações do guest. |
+| Demanda das aplicações | `D_i` | GB | Memória que as aplicações dentro do guest solicitam no ciclo atual. Aproximação didática: trata-se de um valor agregado (em GB) que representa o quanto as aplicações gostariam de ter respaldado; o guest é modelado como um único consumidor de memória. |
+| Tamanho do balão | `L_i` | GB | Memória alocada pelo driver de balão dentro do guest; indisponível para aplicações e sem backing físico após recuperação. Persiste entre ciclos: só muda por inflação ou deflação. |
 
 Variável global do host:
 
@@ -60,9 +60,22 @@ Grandezas derivadas por VM:
 * **Demanda não atendida:** `NA_i = max(0, D_i - B_i)`
 * **Superávit recuperável (candidata a doadora):** `S_i = max(0, B_i - D_i)`
   *É a quantidade máxima que pode ser recuperada da VM `i` sem prejudicar o atendimento da sua própria demanda.*
-* **Espaço configurado livre (capacidade de receber backing):** `Esp_i = C_i - B_i`
+* **Espaço para receber backing sem deflacionar:** `Esp_i = max(0, C_i - B_i - L_i)`
+  *É o quanto de backing novo pode ser alocado diretamente à VM mantendo o balão atual. Como `B_i + L_i <= C_i`, o balão já ocupa parte da memória configurada. Uma VM no limite `B_i + L_i = C_i` tem `Esp_i = 0` e só pode aumentar `B_i` por deflação do próprio balão.*
 * **Déficit atendível (candidata a necessitada):** `Nec_i = max(0, min(D_i, C_i) - B_i)`
-  *A demanda só pode ser atendida até o teto configurado `C_i`; além disso só com reconfiguração da VM (fora do escopo do balão).*
+  *A demanda só pode ser atendida até o teto configurado `C_i`; além disso só com reconfiguração da VM (fora do escopo do balão). O déficit pode ser coberto por alocação direta de backing livre (`H`) e/ou por deflação do balão da própria VM, desde que `B_i + L_i <= C_i` seja preservado.*
+
+### 3.5 Observações sobre a contabilidade e a aproximação didática
+
+**Backing não é memória livre das aplicações.** `B_i` é a memória física do host disponibilizada à VM, e não a quantidade de memória que as aplicações convidadas efetivamente têm livre para usar. Quando o balão é inflado, o driver de balão aloca páginas dentro do guest, mas essas páginas perdem o backing físico (são recuperadas pelo hipervisor). Assim, `L_i` não consome backing físico: ao contrário, a inflação *libera* backing físico (reduz `B_i` e aumenta `H`). Toda memória respaldada remanescente (`B_i`) está disponível para aplicações, por isso `E_i = B_i`.
+
+**Aproximação didática da demanda.** `D_i` é modelada como um valor agregado (em GB) que representa o quanto as aplicações dentro do guest gostariam de ter respaldado no ciclo atual. O simulador não modela processos individuais, alocação de páginas dentro do guest, swap ou paginação do guest; considera apenas o total de memória física que o host deve respaldar para cada VM.
+
+**Sem dupla contagem.** O backing físico de uma página é contado em exatamente um lugar: ou em `B_i` de alguma VM (ainda respaldando a VM) ou em `H` (memória livre do host, já recuperada). Quando o balão infla, `delta` sai de `B_vm` e entra em `H` — não é somado em ambos. Quando o balão desinfla, `delta` sai de `H` e entra em `B_vm` — novamente, não é somado em ambos. A soma `soma(B_i) + H` é sempre igual a `BACKING_MAX`, garantindo que nenhuma página física seja contada duas vezes.
+
+**Capacidade de receber backing.** Uma VM só pode receber alocação direta de backing até `C_i - B_i - L_i`, pois o balão `L_i` ocupa parte da memória configurada. Se `B_i + L_i = C_i`, a alocação direta é impossível (`Esp_i = 0`); nesse caso, a única forma de aumentar `B_i` é desinflar o balão da própria VM, o que consome memória livre do host (`H`). A deflação conserva `B_i + L_i`, portanto não viola o limite configurado.
+
+**Persistência do balão e do backing.** `B_i` e `L_i` são estado persistente: o valor ao final de um ciclo é o valor inicial do ciclo seguinte. Apenas as operações de inflação, deflação e alocação alteram esses valores, conforme as regras da seção 5 e de `docs/algorithm.md`.
 
 ---
 
@@ -76,11 +89,11 @@ Grandezas derivadas por VM:
 
 **Configuração inicial das VMs:**
 
-| VM | `C_i` (configurada) | `B_i` (respaldada inicial) | `D_i` (demanda inicial) | `E_i` | `NA_i` | `S_i` | `Nec_i` |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| VM1 | 6 | 4 | 5 | 4 | 1 | 0 | 1 |
-| VM2 | 6 | 6 | 2 | 6 | 0 | 4 | 0 |
-| VM3 | 4 | 4 | 3 | 4 | 0 | 1 | 0 |
+| VM | `C_i` (configurada) | `B_i` (respaldada inicial) | `L_i` (balão inicial) | `D_i` (demanda inicial) | `E_i` | `NA_i` | `S_i` | `Nec_i` | `Esp_i` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| VM1 | 6 | 4 | 0 | 5 | 4 | 1 | 0 | 1 | 2 |
+| VM2 | 6 | 6 | 0 | 2 | 6 | 0 | 4 | 0 | 0 |
+| VM3 | 4 | 4 | 0 | 3 | 4 | 0 | 1 | 0 | 0 |
 
 **Verificações de consistência do estado inicial:**
 
@@ -130,7 +143,7 @@ L_vm  <- L_vm - delta
 H     <- H - delta
 ```
 
-> A deflação pode ser limitada pela memória física do host: se `H = 0`, não há páginas físicas para devolver e a deflação não ocorre.
+> A deflação é limitada pela memória física do host: com `H = 0`, não há páginas físicas para devolver e a deflação direta não ocorre. O algoritmo pode, antes, inflar uma VM doadora para criar `H` e então viabilizar a deflação de uma VM necessitada (ver cenário dinâmico em `docs/algorithm.md`).
 
 ---
 
@@ -142,7 +155,7 @@ H                = BACKING_MAX - soma(B_i)
 E_i              = B_i
 NA_i             = max(0, D_i - B_i)
 S_i              = max(0, B_i - D_i)        # superávit recuperável (doadora)
-Esp_i            = C_i - B_i                 # espaço configurado livre
+Esp_i            = max(0, C_i - B_i - L_i)   # espaço para backing direto sem deflacionar
 Nec_i            = max(0, min(D_i, C_i) - B_i)  # déficit atendível (necessitada)
 ```
 
@@ -150,9 +163,10 @@ Nec_i            = max(0, min(D_i, C_i) - B_i)  # déficit atendível (necessita
 
 ## 7. Situações em que a demanda não pode ser atendida
 
-1. `D_i > C_i`: a demanda excede a memória configurada da VM. O máximo atendível é `C_i`, mesmo que haja memória física livre no host. A parcela `D_i - C_i` é não atendível por definição de configuração.
+1. `D_i > C_i`: a demanda excede a memória configurada da VM. O máximo atendível é `C_i`, mesmo que haja memória física livre no host. A parcela `D_i - C_i` é não atendível por definição de configuração e deve ser contabilizada separadamente nas métricas.
 2. `H = 0` e não existe VM doadora com `S_i > 0`: não há memória física para recuperar; `NA_i` persiste.
-3. Deflação solicitada com `H = 0`: não há páginas físicas disponíveis para devolver; a deflação é bloqueada.
-4. Soma das demandas `soma(D_i) > BACKING_MAX`: mesmo esgotando todo o superávit recuperável, parte da demanda fica não atendida (cenário de sobrecarga — limitações inerentes do ballooning).
+3. Deflação solicitada com `H = 0`: a deflação direta é bloqueada. Se existir doadora com `S_i > 0`, o algoritmo pode inflar a doadora primeiro para criar `H` e então deflacionar a VM necessitada.
+4. Soma das demandas atendíveis `soma(min(D_i, C_i)) > BACKING_MAX`: mesmo esgotando todo o superávit recuperável, parte da demanda fica não atendida por limitação física (cenário de sobrecarga — limitação inerente do ballooning).
+5. `B_i + L_i = C_i` e `L_i > 0`: a VM não pode receber backing por alocação direta (`Esp_i = 0`). Ela só pode aumentar `B_i` por deflação do próprio balão, o que exige `H > 0`.
 
 ---
