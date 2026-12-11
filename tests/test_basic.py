@@ -1306,3 +1306,118 @@ def test_overload_scenario_no_artificial_memory_creation():
     assert total_inflation_ops == 0
     assert total_allocation_ops == 0
     assert total_deflation_ops == 0
+
+
+# ---------------------------------------------------------------------------
+# Regressao: diferenca entre demanda nao atendida total (NA) e
+# deficit atendivel (Nec) quando a demanda excede o configurado (D > C)
+# ---------------------------------------------------------------------------
+
+def test_vm_metrics_when_demand_exceeds_configured():
+    """VM com C=4, B=4, D=7: NA=3, acima do configurado=3, dentro do
+    configurado (atendivel)=0.
+    """
+    vm = VirtualMachine("vm-1", "VM1", 4.0, 0.0, 4.0)
+    vm.update_demand(7.0)
+
+    # Demanda nao atendida total: max(0, D - B) = max(0, 7 - 4) = 3.
+    assert vm.deficit_gb() == 3.0
+    # Parcela acima do configurado: max(0, D - C) = max(0, 7 - 4) = 3.
+    assert vm.unattended_above_configured_gb() == 3.0
+    # Parcela nao atendida dentro do configurado (atendivel):
+    # max(0, min(D, C) - B) = max(0, min(7, 4) - 4) = max(0, 4 - 4) = 0.
+    assert vm.unattended_within_configured_gb() == 0.0
+    assert vm.attainable_deficit_gb() == 0.0
+    # Invariante B + L <= C preservado.
+    assert vm.backed_memory_gb + vm.reclaimed_by_balloon_gb <= vm.configured_memory_gb
+
+
+def test_hypervisor_no_inflation_when_demand_exceeds_configured():
+    """Caso reproduzido: VM com C=4, B=4, D=7 tem deficit atendivel zero.
+    Mesmo havendo doador com superavit, nao deve ocorrer inflacao, pois
+    toda a demanda restante e impossivel de atender (limitada por C).
+    """
+    hv = Hypervisor(total_ram_gb=16.0, host_reservation_gb=2.0)
+    # VM limitada: C=4, B=4, D=7 => Nec = 0 (nada atendivel).
+    vm_limited = VirtualMachine("vm-limited", "Limitada", 4.0, 0.0, 4.0)
+    vm_limited.update_demand(7.0)
+    # Doador: C=8, B=6, D=2 => pode doar ate 4 (respeitando min=0 e demanda).
+    vm_donor = VirtualMachine("vm-donor", "Doadora", 8.0, 0.0, 6.0)
+    vm_donor.update_demand(2.0)
+    # Total backed = 10 => H = 4.
+    hv.register_vm(vm_limited)
+    hv.register_vm(vm_donor)
+
+    assert hv.host_free_memory_gb() == 4.0
+    assert vm_limited.attainable_deficit_gb() == 0.0
+    assert vm_donor.max_reclaimable_gb() == 4.0
+
+    result = hv.redistribute()
+
+    # Nao deve inflar o doador: deficit atendivel total e zero.
+    assert result["inflation_ops"] == 0
+    assert result["inflated_total_gb"] == 0.0
+    assert result["allocation_ops"] == 0
+    assert result["allocated_total_gb"] == 0.0
+    assert result["deflation_ops"] == 0
+    assert result["deflated_total_gb"] == 0.0
+
+    # Estado inalterado.
+    assert vm_limited.backed_memory_gb == 4.0
+    assert vm_donor.backed_memory_gb == 6.0
+    assert hv.host_free_memory_gb() == 4.0
+
+    # Invariantes fisicas preservadas.
+    total_backed = sum(v.backed_memory_gb for v in hv.vms)
+    assert total_backed + hv.host_reservation_gb <= hv.total_ram_gb + 1e-9
+    for v in hv.vms:
+        assert v.backed_memory_gb + v.reclaimed_by_balloon_gb <= v.configured_memory_gb + 1e-9
+
+
+def test_hypervisor_mixed_scenario_above_configured_and_attainable_deficit():
+    """Cenario misto: uma VM acima do configurado (D > C, Nec=0) e outra
+    com deficit atendivel (Nec > 0). O doador nao e inflado para a VM
+    limitada por C (Nec=0), mas pode ser inflado para atender o deficit
+    atendivel real da outra VM depois de esgotada a memoria livre do host.
+    """
+    hv = Hypervisor(total_ram_gb=16.0, host_reservation_gb=2.0)
+    # VM acima do configurado: C=4, B=4, D=7 => Nec = 0, NA = 3.
+    vm_above = VirtualMachine("vm-above", "Acima", 4.0, 0.0, 4.0)
+    vm_above.update_demand(7.0)
+    # VM com deficit atendivel: C=8, B=2, D=6 => Nec = min(6,8) - 2 = 4.
+    vm_needy = VirtualMachine("vm-needy", "Necessitada", 8.0, 0.0, 2.0)
+    vm_needy.update_demand(6.0)
+    # Doador: C=8, B=6, D=2 => pode doar ate 4.
+    vm_donor = VirtualMachine("vm-donor", "Doadora", 8.0, 0.0, 6.0)
+    vm_donor.update_demand(2.0)
+    # Total backed = 12 => H = 2.
+    hv.register_vm(vm_above)
+    hv.register_vm(vm_needy)
+    hv.register_vm(vm_donor)
+
+    assert hv.host_free_memory_gb() == 2.0
+    assert vm_above.attainable_deficit_gb() == 0.0
+    assert vm_needy.attainable_deficit_gb() == 4.0
+    assert vm_donor.max_reclaimable_gb() == 4.0
+
+    result = hv.redistribute()
+
+    # Usa os 2 GB livres do host + 2 GB recuperados por inflacao do doador
+    # para atender todo o deficit atendivel (4 GB) da necessitada.
+    # A VM acima do configurado nao recebe nada (Nec=0).
+    assert result["inflation_ops"] == 1
+    assert result["inflated_total_gb"] == 2.0  # doador doa 2 GB
+    assert result["allocation_ops"] == 1
+    assert result["allocated_total_gb"] == 4.0  # todo o Nec=4 atendido
+    assert vm_needy.backed_memory_gb == 6.0  # B: 2 -> 6 (2 do host + 2 do doador)
+    assert vm_donor.backed_memory_gb == 4.0  # B: 6 -> 4 (doou 2 via inflacao)
+    assert vm_donor.reclaimed_by_balloon_gb == 2.0  # L: 0 -> 2
+    assert vm_above.backed_memory_gb == 4.0  # inalterada
+    assert vm_above.reclaimed_by_balloon_gb == 0.0
+    assert hv.host_free_memory_gb() == 0.0
+
+    # Invariantes fisicas preservadas.
+    total_backed = sum(v.backed_memory_gb for v in hv.vms)
+    assert total_backed + hv.host_reservation_gb <= hv.total_ram_gb + 1e-9
+    for v in hv.vms:
+        assert v.backed_memory_gb + v.reclaimed_by_balloon_gb <= v.configured_memory_gb + 1e-9

@@ -188,18 +188,23 @@ class Hypervisor:
                 )
 
     def identify_needy(self) -> List[Tuple[VirtualMachine, float]]:
-        """Identifica VMs com deficit de backing.
+        """Identifica VMs com deficit de backing atendivel.
 
-        Retorna a lista ordenada por deficit decrescente (maior deficit
-        tem prioridade). Empates sao desempatados pelo id da VM, de
+        Usa o deficit atendivel Nec = max(0, min(D, C) - B), ou seja, somente
+        a parcela da demanda que pode ser coberta respeitando o limite
+        configurado C. A parcela acima de C e impossivel de atender e ignorada
+        para fins de recuperacao/redistribuicao.
+
+        Retorna a lista ordenada por deficit atendivel decrescente (maior
+        deficit tem prioridade). Empates sao desempatados pelo id da VM, de
         forma deterministica.
 
         Returns:
-            Lista de tuplas (VM, deficit_GB).
+            Lista de tuplas (VM, deficit_atendivel_GB).
         """
         needy: List[Tuple[VirtualMachine, float]] = []
         for vm in self.vms:
-            deficit = vm.deficit_gb()
+            deficit = vm.attainable_deficit_gb()
             if deficit > 0:
                 needy.append((vm, deficit))
         needy.sort(key=lambda item: (-item[1], item[0].id))

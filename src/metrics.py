@@ -68,6 +68,9 @@ class MetricsCollector:
                 "inflated_gb": vm.reclaimed_by_balloon_gb,
                 "demand_gb": vm.current_demand_gb,
                 "deficit_gb": vm.deficit_gb(),
+                "deficit_attainable_gb": vm.attainable_deficit_gb(),
+                "unattended_above_configured_gb": vm.unattended_above_configured_gb(),
+                "unattended_within_configured_gb": vm.unattended_within_configured_gb(),
             }
 
         record: Dict[str, Any] = {

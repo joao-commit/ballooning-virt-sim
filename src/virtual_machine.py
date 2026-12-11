@@ -112,12 +112,39 @@ class VirtualMachine:
         self.current_demand_gb = demand_gb
 
     def deficit_gb(self) -> float:
-        """Retorna o deficit de backing em relacao à demanda atual (GB).
+        """Retorna a demanda nao atendida total NA = max(0, D - B) (GB).
 
-        O deficit e a quantidade de memoria que falta para atender a
-        demanda completa da VM.
+        Usada apenas para informar quanto da demanda declarada ficou sem
+        backing fisico. Nao e usada pelo hipervisor para decisao de
+        recuperacao/redistribuicao.
         """
         return max(0.0, self.current_demand_gb - self.backed_memory_gb)
+
+    def unattended_above_configured_gb(self) -> float:
+        """Retorna a parcela da demanda acima do configurado max(0, D - C) (GB).
+
+        Essa parcela e impossivel de atender por ballooning, pois o backing
+        nunca pode exceder a memoria configurada da VM.
+        """
+        return max(0.0, self.current_demand_gb - self.configured_memory_gb)
+
+    def unattended_within_configured_gb(self) -> float:
+        """Retorna a parcela nao atendida dentro do configurado
+        max(0, min(D, C) - B) (GB).
+
+        E o deficit atendivel: somente essa parcela pode ser coberta
+        recuperando/realocando backing fisico. Usada pelo hipervisor para
+        decidir inflacao e redistribuicao.
+        """
+        return max(0.0, min(self.current_demand_gb, self.configured_memory_gb) - self.backed_memory_gb)
+
+    def attainable_deficit_gb(self) -> float:
+        """Retorna o deficit atendivel Nec = max(0, min(D, C) - B) (GB).
+
+        Alias para unattended_within_configured_gb(), mantido por
+        compatibilidade com a documentacao do modelo de memoria.
+        """
+        return self.unattended_within_configured_gb()
 
     def surplus_gb(self) -> float:
         """Retorna o excedente de backing acima da demanda atual (GB)."""
@@ -163,6 +190,9 @@ class VirtualMachine:
             "reclaimed_gb": self.reclaimed_by_balloon_gb,
             "min_gb": self.min_memory_gb,
             "deficit_gb": self.deficit_gb(),
+            "deficit_attainable_gb": self.attainable_deficit_gb(),
+            "unattended_above_configured_gb": self.unattended_above_configured_gb(),
+            "unattended_within_configured_gb": self.unattended_within_configured_gb(),
             "surplus_gb": self.surplus_gb(),
         }
 
