@@ -1,0 +1,34 @@
+{
+  "nome": "Cenario C - Sobrecarga",
+  "descricao": "A demanda total das VMs excede a capacidade fisica disponivel para backing (14 GB). Mesmo com inflacao completa de todas as doadoras possiveis, parte da demanda permanece nao atendida. Demonstrar as limitacoes intrinsecas do memory ballooning.",
+  "host": {
+    "ram_total_gb": 16,
+    "reserva_host_gb": 2,
+    "backing_max_gb": 14
+  },
+  "vms_iniciais": [
+    { "id": "VM1", "configurada_gb": 6, "respaldada_inicial_gb": 4, "demanda_inicial_gb": 6 },
+    { "id": "VM2", "configurada_gb": 6, "respaldada_inicial_gb": 6, "demanda_inicial_gb": 6 },
+    { "id": "VM3", "configurada_gb": 4, "respaldada_inicial_gb": 4, "demanda_inicial_gb": 6 }
+  ],
+  "ciclos": [
+    {
+      "ciclo": 1,
+      "descricao": "Todas as VMs demandam no maximo de sua configuracao. Soma das demandas = 18 GB > BACKING_MAX = 14 GB. Nao ha memoria fisica livre (H=0) e nao ha superavit recuperavel (todas estao com B <= D ou B = D).",
+      "demandas_gb": { "VM1": 6, "VM2": 6, "VM3": 6 }
+    }
+  ],
+  "resultado_esperado": {
+    "inflacoes": 0,
+    "deflacoes": 0,
+    "respaldada_final_gb": { "VM1": 4, "VM2": 6, "VM3": 4 },
+    "host_livre_final_gb": 0,
+    "demanda_nao_atendida_total_gb": 4,
+    "demanda_nao_atendida_detalhe_gb": {
+      "acima_do_configurado_gb": 2,
+      "nao_atendido_por_capacidade_fisica_gb": 2
+    },
+    "taxa_atendimento": 0.7777777777777778,
+    "observacao": "Teto fisico: somente 14 GB podem estar respaldados. A soma das demandas e 18 GB, logo pelo menos 4 GB ficarao nao atendidos independentemente do balao. Detalhamento: VM3 demanda 6 GB com configuracao de 4 GB (2 GB acima do configurado, nao atendivel por definicao); VM1 demanda 6 GB (dentro da configuracao) com apenas 4 GB respaldados (2 GB nao atendidos por falta de capacidade fisica, H=0 e sem doadoras com superavit). O ballooning nao cria memoria fisica; apenas a redistribui."
+  }
+}
