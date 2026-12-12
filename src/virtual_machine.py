@@ -112,12 +112,22 @@ class VirtualMachine:
         self.current_demand_gb = demand_gb
 
     def deficit_gb(self) -> float:
-        """Retorna o deficit de backing em relacao à demanda atual (GB).
+        """Retorna o deficit de backing bruto em relacao à demanda atual (GB).
 
-        O deficit e a quantidade de memoria que falta para atender a
-        demanda completa da VM.
+        e a quantidade de memoria que falta para atender a demanda
+        completa da VM, sem considerar o teto configurado.
         """
         return max(0.0, self.current_demand_gb - self.backed_memory_gb)
+
+    def attainable_deficit_gb(self) -> float:
+        """Retorna o deficit atendivel dentro da memoria configurada (GB).
+
+        Implementa Nec_i = max(0, min(D_i, C_i) - B_i): somente a parcela
+        da demanda que pode ser atendida ate o teto configurado C_i.
+        Uma VM com D_i > C_i e B_i = C_i nao possui deficit atendivel,
+        pois a parcela acima de C_i nao e atendivel por configuracao.
+        """
+        return max(0.0, min(self.current_demand_gb, self.configured_memory_gb) - self.backed_memory_gb)
 
     def surplus_gb(self) -> float:
         """Retorna o excedente de backing acima da demanda atual (GB)."""
@@ -163,6 +173,7 @@ class VirtualMachine:
             "reclaimed_gb": self.reclaimed_by_balloon_gb,
             "min_gb": self.min_memory_gb,
             "deficit_gb": self.deficit_gb(),
+            "attainable_deficit_gb": self.attainable_deficit_gb(),
             "surplus_gb": self.surplus_gb(),
         }
 

@@ -7,9 +7,9 @@
     "backing_max_gb": 14
   },
   "vms_iniciais": [
-    { "id": "VM1", "configurada_gb": 6, "respaldada_inicial_gb": 4, "demanda_inicial_gb": 5 },
-    { "id": "VM2", "configurada_gb": 6, "respaldada_inicial_gb": 6, "demanda_inicial_gb": 2 },
-    { "id": "VM3", "configurada_gb": 4, "respaldada_inicial_gb": 4, "demanda_inicial_gb": 3 }
+    { "id": "VM1", "configurada_gb": 6, "respaldada_inicial_gb": 4, "demanda_inicial_gb": 5, "min_memory_gb": 1 },
+    { "id": "VM2", "configurada_gb": 6, "respaldada_inicial_gb": 6, "demanda_inicial_gb": 2, "min_memory_gb": 2 },
+    { "id": "VM3", "configurada_gb": 4, "respaldada_inicial_gb": 4, "demanda_inicial_gb": 3, "min_memory_gb": 1 }
   ],
   "ciclos": [
     {

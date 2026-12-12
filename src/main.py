@@ -144,7 +144,7 @@ def run_scenario(scenario_name: str) -> None:
 
     # ---- Cabecalho do cenario ----
     print_header(f"Cenario: {sim.name}")
-    print(f"Descricao: {sim.scenario.get('description', '-')}")
+    print(f"Descricao: {sim.scenario.get('descricao', '-')}")
     print(f"Ciclos: {sim.cycles}")
     print(f"Arquivo: {scenario_path}")
 

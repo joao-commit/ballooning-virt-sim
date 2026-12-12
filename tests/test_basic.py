@@ -27,8 +27,8 @@ from src.virtual_machine import VirtualMachine
 # ---------------------------------------------------------------------------
 
 def test_vm_creation_and_limits():
-    vm = VirtualMachine("vm-1", "Test VM", 4.0, 1.0, 4.0)
-    assert vm.id == "vm-1"
+    vm = VirtualMachine("VM1", "Test VM", 4.0, 1.0, 4.0)
+    assert vm.id == "VM1"
     assert vm.name == "Test VM"
     assert vm.configured_memory_gb == 4.0
     assert vm.min_memory_gb == 1.0
@@ -50,7 +50,7 @@ def test_vm_creation_and_limits():
 
 
 def test_vm_backed_limits_min_and_max():
-    vm = VirtualMachine("vm-1", "Test VM", 4.0, 1.0, 2.0)
+    vm = VirtualMachine("VM1", "Test VM", 4.0, 1.0, 2.0)
 
     # Acima do configurado: invalido.
     try:
@@ -71,7 +71,7 @@ def test_vm_backed_limits_min_and_max():
     assert vm.backed_memory_gb == 3.0
 
     # min == configured == backed: valido (caso extremo).
-    vm2 = VirtualMachine("vm-2", "Test VM 2", 4.0, 4.0, 4.0)
+    vm2 = VirtualMachine("VM2", "Test VM 2", 4.0, 4.0, 4.0)
     assert vm2.backed_memory_gb == 4.0
     assert vm2.max_reclaimable_gb() == 0.0
 
@@ -102,7 +102,7 @@ def test_vm_negative_values_rejected():
 # ---------------------------------------------------------------------------
 
 def test_balloon_inflate_deflate():
-    vm = VirtualMachine("vm-1", "Test VM", 4.0, 1.0, 4.0)
+    vm = VirtualMachine("VM1", "Test VM", 4.0, 1.0, 4.0)
     driver = BalloonDriver(vm)
 
     # Inflar 2 GB: backed 4->2, reclaimed 0->2.
@@ -138,7 +138,7 @@ def test_balloon_inflate_deflate():
 def test_balloon_cannot_deflate_never_inflated_memory():
     """Uma VM que nunca doou memoria nao pode 'deflacionar' para receber
     backing de outra VM. A deflacao e limitada ao que ela mesma doou."""
-    vm = VirtualMachine("vm-1", "Test VM", 4.0, 1.0, 2.0)
+    vm = VirtualMachine("VM1", "Test VM", 4.0, 1.0, 2.0)
     driver = BalloonDriver(vm)
     # reclaimed = 0: nada doado, portanto nada para devolver.
     actual = driver.deflate(3.0)
@@ -149,7 +149,7 @@ def test_balloon_cannot_deflate_never_inflated_memory():
 
 
 def test_balloon_inflate_respects_minimum():
-    vm = VirtualMachine("vm-1", "Test VM", 4.0, 2.0, 2.0)
+    vm = VirtualMachine("VM1", "Test VM", 4.0, 2.0, 2.0)
     driver = BalloonDriver(vm)
     # ja esta no minimo: nao pode inflar.
     actual = driver.inflate(1.0)
@@ -159,12 +159,12 @@ def test_balloon_inflate_respects_minimum():
 
 
 def test_balloon_deflate_respects_configured_limit():
-    vm = VirtualMachine("vm-1", "Test VM", 4.0, 1.0, 1.0)
+    vm = VirtualMachine("VM1", "Test VM", 4.0, 1.0, 1.0)
     driver = BalloonDriver(vm)
     # Doa tudo possivel ate o minimo: backed 1 -> nao pode mais doar.
     # Para ter algo para devolver, primeiro simulamos reclaimed manualmente
     # nao eh possivel pelo driver; usamos inflate quando houver folga.
-    vm2 = VirtualMachine("vm-2", "Test VM 2", 4.0, 1.0, 4.0)
+    vm2 = VirtualMachine("VM2", "Test VM 2", 4.0, 1.0, 4.0)
     driver2 = BalloonDriver(vm2)
     driver2.inflate(3.0)  # backed 4->1, reclaimed 3
     # Tentar devolver mais que o headroom (configurado - backed = 3).
@@ -182,8 +182,8 @@ def test_hypervisor_register_vm_rejects_physical_violation():
     """Registro deve ser rejeitado quando backed das VMs + reserva >
     RAM fisica total."""
     hv = Hypervisor(total_ram_gb=16.0, host_reservation_gb=2.0)
-    vm1 = VirtualMachine("vm-1", "VM1", 8.0, 1.0, 8.0)
-    vm2 = VirtualMachine("vm-2", "VM2", 8.0, 1.0, 8.0)
+    vm1 = VirtualMachine("VM1", "VM1", 8.0, 1.0, 8.0)
+    vm2 = VirtualMachine("VM2", "VM2", 8.0, 1.0, 8.0)
     hv.register_vm(vm1)  # backed total = 8, + reserva 2 = 10 <= 16. OK.
 
     # vm2 levaria backed total a 16, + reserva 2 = 18 > 16: rejeitado.
@@ -200,7 +200,7 @@ def test_hypervisor_host_free_negative_when_violated():
     # Criamos o hipervisor e injetamos backed fora da restricao diretamente
     # para confirmar que host_free retorna o valor bruto (negativo).
     hv = Hypervisor(total_ram_gb=10.0, host_reservation_gb=2.0)
-    vm = VirtualMachine("vm-1", "VM1", 10.0, 0.0, 10.0)
+    vm = VirtualMachine("VM1", "VM1", 10.0, 0.0, 10.0)
     # Forcar backed acima do permitido sem passar por register_vm validado:
     hv.vms.append(vm)
     hv.drivers[vm.id] = BalloonDriver(vm)
@@ -222,11 +222,11 @@ def test_hypervisor_redistribute_donor_preserves_demand():
     livre existente.
     """
     hv = Hypervisor(total_ram_gb=16.0, host_reservation_gb=2.0)
-    # vm-1: backed 4, demanda 1, min 1. Pode doar ate 3, mas nao precisa.
-    vm1 = VirtualMachine("vm-1", "Doador", 4.0, 1.0, 4.0)
+    # VM1: backed 4, demanda 1, min 1. Pode doar ate 3, mas nao precisa.
+    vm1 = VirtualMachine("VM1", "Doador", 4.0, 1.0, 4.0)
     vm1.update_demand(1.0)
-    # vm-2: backed 2, demanda 6, min 1. Necessita de ate 4.
-    vm2 = VirtualMachine("vm-2", "Necessitada", 8.0, 1.0, 2.0)
+    # VM2: backed 2, demanda 6, min 1. Necessita de ate 4.
+    vm2 = VirtualMachine("VM2", "Necessitada", 8.0, 1.0, 2.0)
     vm2.update_demand(6.0)
     hv.register_vm(vm1)
     hv.register_vm(vm2)
@@ -255,10 +255,10 @@ def test_hypervisor_no_free_memory_no_allocation():
     """Sem memoria livre do host e sem doadores, nao ocorre alocacao."""
     hv = Hypervisor(total_ram_gb=10.0, host_reservation_gb=2.0)
     # backed total 8 + reserva 2 = 10. host_free = 0.
-    vm1 = VirtualMachine("vm-1", "VM1", 8.0, 1.0, 4.0)
+    vm1 = VirtualMachine("VM1", "VM1", 8.0, 1.0, 4.0)
     vm1.update_demand(8.0)  # deficit 4
-    # vm-2: backed == demanda => sem excedente recuperavel, nao e doadora.
-    vm2 = VirtualMachine("vm-2", "VM2", 4.0, 1.0, 4.0)
+    # VM2: backed == demanda => sem excedente recuperavel, nao e doadora.
+    vm2 = VirtualMachine("VM2", "VM2", 4.0, 1.0, 4.0)
     vm2.update_demand(4.0)
     hv.register_vm(vm1)
     hv.register_vm(vm2)
@@ -355,19 +355,19 @@ def test_basic_scenario_initial_parameters():
     vms = {cfg["id"]: cfg for cfg in sim.vm_configs}
 
     # VM1: configurado 6 GB, backing inicial 4 GB, demanda 5 GB (ciclo 1).
-    assert vms["vm-1"]["configured_memory_gb"] == 6.0
-    assert vms["vm-1"]["initial_backed_gb"] == 4.0
-    assert sim.demand_schedule["vm-1"][0] == 5.0
+    assert vms["VM1"]["configured_memory_gb"] == 6.0
+    assert vms["VM1"]["initial_backed_gb"] == 4.0
+    assert sim.demand_schedule["VM1"][0] == 5.0
 
     # VM2: configurado 6 GB, backing inicial 6 GB, demanda 2 GB (ciclo 1).
-    assert vms["vm-2"]["configured_memory_gb"] == 6.0
-    assert vms["vm-2"]["initial_backed_gb"] == 6.0
-    assert sim.demand_schedule["vm-2"][0] == 2.0
+    assert vms["VM2"]["configured_memory_gb"] == 6.0
+    assert vms["VM2"]["initial_backed_gb"] == 6.0
+    assert sim.demand_schedule["VM2"][0] == 2.0
 
     # VM3: configurado 4 GB, backing inicial 4 GB, demanda 3 GB (ciclo 1).
-    assert vms["vm-3"]["configured_memory_gb"] == 4.0
-    assert vms["vm-3"]["initial_backed_gb"] == 4.0
-    assert sim.demand_schedule["vm-3"][0] == 3.0
+    assert vms["VM3"]["configured_memory_gb"] == 4.0
+    assert vms["VM3"]["initial_backed_gb"] == 4.0
+    assert sim.demand_schedule["VM3"][0] == 3.0
 
     # Memoria livre inicial do host = 0 GB (as 14 GB disponiveis estao respaldadas).
     initial_backed = sum(float(cfg["initial_backed_gb"]) for cfg in sim.vm_configs)
@@ -378,9 +378,9 @@ def test_basic_scenario_cycle1_deficit_and_reclaimable():
     """VM1 apresenta deficit de 1 GB e VM2 excedente recuperavel de 4 GB."""
     _, hv, vms = _build_basic_hypervisor_cycle_1()
 
-    vm1 = hv._find_vm("vm-1")
-    vm2 = hv._find_vm("vm-2")
-    vm3 = hv._find_vm("vm-3")
+    vm1 = hv._find_vm("VM1")
+    vm2 = hv._find_vm("VM2")
+    vm3 = hv._find_vm("VM3")
 
     assert vm1.backed_memory_gb == 4.0
     assert vm1.current_demand_gb == 5.0
@@ -405,8 +405,8 @@ def test_basic_scenario_cycle1_inflation_of_vm2():
     assert result["inflated_total_gb"] == 1.0
     assert result["deflation_ops"] == 0
 
-    vm2 = hv._find_vm("vm-2")
-    vm1 = hv._find_vm("vm-1")
+    vm2 = hv._find_vm("VM2")
+    vm1 = hv._find_vm("VM1")
 
     # VM2 doou 1 GB via inflacao: backed 6 -> 5, reclaimed 0 -> 1.
     assert vm2.backed_memory_gb == 5.0
@@ -423,7 +423,7 @@ def test_basic_scenario_cycle1_allocation_to_vm1():
     assert result["allocation_ops"] == 1
     assert result["allocated_total_gb"] == 1.0
 
-    vm1 = hv._find_vm("vm-1")
+    vm1 = hv._find_vm("VM1")
     # VM1 recebeu 1 GB via alocacao de backing (nao por desinflacao do proprio balao).
     assert vm1.backed_memory_gb == 5.0
     assert vm1.reclaimed_by_balloon_gb == 0.0
@@ -434,9 +434,9 @@ def test_basic_scenario_cycle1_final_state():
     _, hv, vms = _build_basic_hypervisor_cycle_1()
     hv.redistribute()
 
-    vm1 = hv._find_vm("vm-1")
-    vm2 = hv._find_vm("vm-2")
-    vm3 = hv._find_vm("vm-3")
+    vm1 = hv._find_vm("VM1")
+    vm2 = hv._find_vm("VM2")
+    vm3 = hv._find_vm("VM3")
 
     assert vm1.backed_memory_gb == 5.0
     assert vm2.backed_memory_gb == 5.0
@@ -464,14 +464,14 @@ def test_basic_scenario_full_run_expected_results():
     per_vm = last["per_vm"]
 
     # Backing final por VM.
-    assert per_vm["vm-1"]["backed_gb"] == 5.0
-    assert per_vm["vm-2"]["backed_gb"] == 5.0
-    assert per_vm["vm-3"]["backed_gb"] == 4.0
+    assert per_vm["VM1"]["backed_gb"] == 5.0
+    assert per_vm["VM2"]["backed_gb"] == 5.0
+    assert per_vm["VM3"]["backed_gb"] == 4.0
 
     # Memoria livre do host e memoria recuperada pelo balao de VM2.
     assert last["host_free_gb"] == 0.0
     assert last["total_reclaimed_gb"] == 1.0
-    assert per_vm["vm-2"]["inflated_gb"] == 1.0
+    assert per_vm["VM2"]["inflated_gb"] == 1.0
 
     # Atendimento integral da demanda.
     assert last["total_unmet_gb"] == 0.0
@@ -520,15 +520,15 @@ def test_deflation_blocked_without_free_host_memory():
     # VM1: B=6, D=8, C=10 (deficit 2, balao 2). VM2: B=8, D=8, C=10 (sem superavit).
     # Total backed = 14 => H = 0. Nao ha doadores.
     hv = _build_hypervisor_with_vms([
-        {"id": "vm-1", "name": "VM1", "configured": 10.0, "initial_backed": 6.0},
-        {"id": "vm-2", "name": "VM2", "configured": 10.0, "initial_backed": 8.0},
+        {"id": "VM1", "name": "VM1", "configured": 10.0, "initial_backed": 6.0},
+        {"id": "VM2", "name": "VM2", "configured": 10.0, "initial_backed": 8.0},
     ])
     assert hv.host_free_memory_gb() == 0.0
 
-    vm1 = hv._find_vm("vm-1")
+    vm1 = hv._find_vm("VM1")
     vm1.update_demand(8.0)  # D1=8 > B1=6 => deficit 2, tem balao inflado.
     vm1.reclaimed_by_balloon_gb = 2.0
-    vm2 = hv._find_vm("vm-2")
+    vm2 = hv._find_vm("VM2")
     vm2.update_demand(8.0)  # D2=8 = B2 => sem superavit, nao e doadora
 
     result = hv.redistribute()
@@ -551,15 +551,15 @@ def test_deflation_with_sufficient_free_memory():
     # VM1: B=4, L=2, C=6, D=6 (deficit 2, balao 2). VM2: B=6, D=6 (sem superavit).
     # Total backed = 10 => H = 4.
     hv = _build_hypervisor_with_vms([
-        {"id": "vm-1", "name": "VM1", "configured": 6.0, "initial_backed": 4.0},
-        {"id": "vm-2", "name": "VM2", "configured": 6.0, "initial_backed": 6.0},
+        {"id": "VM1", "name": "VM1", "configured": 6.0, "initial_backed": 4.0},
+        {"id": "VM2", "name": "VM2", "configured": 6.0, "initial_backed": 6.0},
     ])
     assert hv.host_free_memory_gb() == 4.0
 
-    vm1 = hv._find_vm("vm-1")
+    vm1 = hv._find_vm("VM1")
     vm1.update_demand(6.0)  # D1=6 > B1=4 => deficit 2.
     vm1.reclaimed_by_balloon_gb = 2.0  # balao inflado previamente
-    vm2 = hv._find_vm("vm-2")
+    vm2 = hv._find_vm("VM2")
     vm2.update_demand(6.0)  # D2=6 = B2 => sem superavit, nao e doadora
 
     result = hv.redistribute()
@@ -578,10 +578,10 @@ def test_deflation_with_sufficient_free_memory():
 def test_deflation_cannot_exceed_balloon_amount():
     """Nao e possivel desinflar mais memoria do que a VM ja cediu (L)."""
     hv = _build_hypervisor_with_vms([
-        {"id": "vm-1", "name": "VM1", "configured": 6.0, "initial_backed": 4.0},
+        {"id": "VM1", "name": "VM1", "configured": 6.0, "initial_backed": 4.0},
     ])
     hv.host_free_memory_gb()  # H = 10 GB livres
-    vm1 = hv._find_vm("vm-1")
+    vm1 = hv._find_vm("VM1")
     vm1.update_demand(6.0)
     vm1.reclaimed_by_balloon_gb = 2.0  # so 2 GB foram cedidos
 
@@ -604,15 +604,15 @@ def test_deflation_is_per_vm_own_balloon_only():
     # VM1: B=4, L=2, C=8, D=8 (deficit 4, balao 2). VM2: B=6, D=6, C=8 (sem superavit, sem balao).
     # Total backed = 10 => H = 4. Nao ha doadores.
     hv = _build_hypervisor_with_vms([
-        {"id": "vm-1", "name": "VM1", "configured": 8.0, "initial_backed": 4.0},
-        {"id": "vm-2", "name": "VM2", "configured": 8.0, "initial_backed": 6.0},
+        {"id": "VM1", "name": "VM1", "configured": 8.0, "initial_backed": 4.0},
+        {"id": "VM2", "name": "VM2", "configured": 8.0, "initial_backed": 6.0},
     ])
     assert hv.host_free_memory_gb() == 4.0
 
-    vm1 = hv._find_vm("vm-1")
+    vm1 = hv._find_vm("VM1")
     vm1.update_demand(8.0)  # D1=8 > B1=4 => deficit 4.
     vm1.reclaimed_by_balloon_gb = 2.0  # balao inflado previamente
-    vm2 = hv._find_vm("vm-2")
+    vm2 = hv._find_vm("VM2")
     vm2.update_demand(6.0)  # D2=6 = B2 => sem deficit, sem balao
 
     result = hv.redistribute()
@@ -638,10 +638,10 @@ def test_deflation_updates_backing_and_balloon_state():
     Fluxo: Fase 2 aloca 1 GB (espaco real = C-B-L = 1), depois Fase 3 desfila 3 GB.
     """
     hv = _build_hypervisor_with_vms([
-        {"id": "vm-1", "name": "VM1", "configured": 8.0, "initial_backed": 4.0},
+        {"id": "VM1", "name": "VM1", "configured": 8.0, "initial_backed": 4.0},
     ])
     # H = 14 - 4 = 10 GB livres.
-    vm1 = hv._find_vm("vm-1")
+    vm1 = hv._find_vm("VM1")
     vm1.update_demand(8.0)  # D=8 > B=4 => deficit 4.
     vm1.reclaimed_by_balloon_gb = 3.0  # balao inflado previamente (B+L=7 <= C=8)
 
@@ -792,11 +792,11 @@ def test_no_inflation_when_free_memory_sufficient():
     # Total backed = 10 => H = 14 - 10 = 4 GB.
     # Ajustamos para ter exatamente H=3: adicionamos uma terceira VM respaldando 1 GB.
     hv = Hypervisor(total_ram_gb=16.0, host_reservation_gb=2.0)
-    vm1 = VirtualMachine("vm-1", "Doadora", 8.0, 0.0, 6.0)
+    vm1 = VirtualMachine("VM1", "Doadora", 8.0, 0.0, 6.0)
     vm1.update_demand(2.0)  # sem deficit, superavit 4
-    vm2 = VirtualMachine("vm-2", "Necessitada", 8.0, 0.0, 4.0)
+    vm2 = VirtualMachine("VM2", "Necessitada", 8.0, 0.0, 4.0)
     vm2.update_demand(6.0)  # deficit 2
-    vm3 = VirtualMachine("vm-3", "Ocupante", 4.0, 0.0, 1.0)
+    vm3 = VirtualMachine("VM3", "Ocupante", 4.0, 0.0, 1.0)
     vm3.update_demand(1.0)  # sem deficit
     hv.register_vm(vm1)
     hv.register_vm(vm2)
@@ -848,11 +848,11 @@ def test_inflation_only_for_remaining_after_free_memory():
     # VM3 (necessitada): backed=1, demanda=2, C=8 => deficit 1
     # Total backed = 13 => H = 1. Deficit total = 3.
     hv = Hypervisor(total_ram_gb=16.0, host_reservation_gb=2.0)
-    vm1 = VirtualMachine("vm-1", "Doadora", 8.0, 0.0, 6.0)
+    vm1 = VirtualMachine("VM1", "Doadora", 8.0, 0.0, 6.0)
     vm1.update_demand(2.0)  # S = 4
-    vm2 = VirtualMachine("vm-2", "Necessitada1", 8.0, 0.0, 6.0)
+    vm2 = VirtualMachine("VM2", "Necessitada1", 8.0, 0.0, 6.0)
     vm2.update_demand(8.0)  # deficit 2
-    vm3 = VirtualMachine("vm-3", "Necessitada2", 8.0, 0.0, 1.0)
+    vm3 = VirtualMachine("VM3", "Necessitada2", 8.0, 0.0, 1.0)
     vm3.update_demand(2.0)  # deficit 1
     hv.register_vm(vm1)
     hv.register_vm(vm2)
@@ -897,11 +897,11 @@ def test_partial_free_memory_and_partial_donor_capacity():
     # Total = 12 => H=2. Deficit total = 4. Capacidade = 3.
     # Esperado: usar 2 GB livres, recuperar 2 GB por inflacao (min(2, 3)).
     hv = Hypervisor(total_ram_gb=16.0, host_reservation_gb=2.0)
-    vm1 = VirtualMachine("vm-1", "Doadora", 8.0, 0.0, 5.0)
+    vm1 = VirtualMachine("VM1", "Doadora", 8.0, 0.0, 5.0)
     vm1.update_demand(2.0)  # S = 3
-    vm2 = VirtualMachine("vm-2", "Necessitada1", 8.0, 0.0, 5.0)
+    vm2 = VirtualMachine("VM2", "Necessitada1", 8.0, 0.0, 5.0)
     vm2.update_demand(8.0)  # deficit 3
-    vm3 = VirtualMachine("vm-3", "Necessitada2", 8.0, 0.0, 2.0)
+    vm3 = VirtualMachine("VM3", "Necessitada2", 8.0, 0.0, 2.0)
     vm3.update_demand(3.0)  # deficit 1
     hv.register_vm(vm1)
     hv.register_vm(vm2)
@@ -927,9 +927,9 @@ def test_partial_free_memory_and_partial_donor_capacity():
 def test_no_deficit_no_operations():
     """Sem deficit de nenhuma versao: nenhuma inflacao, nenhuma alocacao."""
     hv = Hypervisor(total_ram_gb=16.0, host_reservation_gb=2.0)
-    vm1 = VirtualMachine("vm-1", "VM1", 8.0, 0.0, 4.0)
+    vm1 = VirtualMachine("VM1", "VM1", 8.0, 0.0, 4.0)
     vm1.update_demand(4.0)  # sem deficit
-    vm2 = VirtualMachine("vm-2", "VM2", 8.0, 0.0, 6.0)
+    vm2 = VirtualMachine("VM2", "VM2", 8.0, 0.0, 6.0)
     vm2.update_demand(2.0)  # sem deficit (S=4, doadora mas ninguem precisa)
     hv.register_vm(vm1)
     hv.register_vm(vm2)
@@ -955,9 +955,9 @@ def test_no_donors_no_inflation():
     # VM1: backed=5, demanda=8, C=8 => deficit 3 (necessitada, nao e doadora)
     # VM2: backed=7, demanda=7, C=8 => sem deficit, sem superavit (nao e doadora)
     # Total backed = 12 => H = 2.
-    vm1 = VirtualMachine("vm-1", "Necessitada", 8.0, 0.0, 5.0)
+    vm1 = VirtualMachine("VM1", "Necessitada", 8.0, 0.0, 5.0)
     vm1.update_demand(8.0)  # deficit 3
-    vm2 = VirtualMachine("vm-2", "Estavel", 8.0, 0.0, 7.0)
+    vm2 = VirtualMachine("VM2", "Estavel", 8.0, 0.0, 7.0)
     vm2.update_demand(7.0)  # sem deficit, sem superavit
     hv.register_vm(vm1)
     hv.register_vm(vm2)
@@ -987,14 +987,14 @@ def test_allocate_backing_respects_balloon_memory_example1():
     porque B + L = 8 = C, espaco real = C - B - L = 0.
     """
     hv = Hypervisor(total_ram_gb=16.0, host_reservation_gb=2.0)
-    vm = VirtualMachine("vm-1", "VM1", 8.0, 0.0, 7.0)
+    vm = VirtualMachine("VM1", "VM1", 8.0, 0.0, 7.0)
     vm.reclaimed_by_balloon_gb = 1.0  # B + L = 8 = C, sem espaco
     hv.register_vm(vm)
 
     # H = 14 - 7 = 7 GB livres no host, mas a VM nao tem espaco.
     assert hv.host_free_memory_gb() == 7.0
 
-    result_amount = hv.allocate_backing("vm-1", 1.0)
+    result_amount = hv.allocate_backing("VM1", 1.0)
 
     # Nenhuma alocacao deve ocorrer: espaco real = C - B - L = 0.
     assert result_amount == 0.0
@@ -1010,14 +1010,14 @@ def test_allocate_backing_respects_balloon_memory_example2():
     (espaco real = C - B - L = 1).
     """
     hv = Hypervisor(total_ram_gb=16.0, host_reservation_gb=2.0)
-    vm = VirtualMachine("vm-1", "VM1", 8.0, 0.0, 6.0)
+    vm = VirtualMachine("VM1", "VM1", 8.0, 0.0, 6.0)
     vm.reclaimed_by_balloon_gb = 1.0  # B + L = 7 <= C = 8
     hv.register_vm(vm)
 
     # H = 14 - 6 = 8 GB livres no host.
     assert hv.host_free_memory_gb() == 8.0
 
-    result_amount = hv.allocate_backing("vm-1", 2.0)
+    result_amount = hv.allocate_backing("VM1", 2.0)
 
     # Deve ser limitado a 1 GB (espaco real = C - B - L = 8 - 6 - 1 = 1).
     assert result_amount == 1.0
@@ -1030,11 +1030,11 @@ def test_allocate_backing_respects_balloon_memory_example2():
 def test_inflate_preserves_balloon_limit():
     """Inflacao mantem o invariante B + L <= C."""
     hv = Hypervisor(total_ram_gb=16.0, host_reservation_gb=2.0)
-    vm = VirtualMachine("vm-1", "VM1", 8.0, 1.0, 6.0)
+    vm = VirtualMachine("VM1", "VM1", 8.0, 1.0, 6.0)
     vm.reclaimed_by_balloon_gb = 1.0  # B + L = 7 <= C = 8
     hv.register_vm(vm)
 
-    driver = hv.drivers["vm-1"]
+    driver = hv.drivers["VM1"]
     actual = driver.inflate(2.0)  # B: 6 -> 4, L: 1 -> 3. B + L = 7 <= 8.
 
     assert actual == 2.0
@@ -1046,11 +1046,11 @@ def test_inflate_preserves_balloon_limit():
 def test_deflate_preserves_balloon_limit():
     """Deflacao mantem o invariante B + L <= C."""
     hv = Hypervisor(total_ram_gb=16.0, host_reservation_gb=2.0)
-    vm = VirtualMachine("vm-1", "VM1", 8.0, 0.0, 4.0)
+    vm = VirtualMachine("VM1", "VM1", 8.0, 0.0, 4.0)
     vm.reclaimed_by_balloon_gb = 4.0  # B + L = 8 = C
     hv.register_vm(vm)
 
-    driver = hv.drivers["vm-1"]
+    driver = hv.drivers["VM1"]
     actual = driver.deflate(2.0)  # B: 4 -> 6, L: 4 -> 2. B + L = 8 <= 8.
 
     assert actual == 2.0
@@ -1066,11 +1066,11 @@ def test_inflate_cannot_exceed_balloon_limit():
     conservado. Se o estado inicial eh valido, permanece valido.
     """
     hv = Hypervisor(total_ram_gb=16.0, host_reservation_gb=2.0)
-    vm = VirtualMachine("vm-1", "VM1", 8.0, 0.0, 5.0)
+    vm = VirtualMachine("VM1", "VM1", 8.0, 0.0, 5.0)
     vm.reclaimed_by_balloon_gb = 3.0  # B + L = 8 = C
     hv.register_vm(vm)
 
-    driver = hv.drivers["vm-1"]
+    driver = hv.drivers["VM1"]
     # Pode inflar ate B atingir min_memory (0): maximo 5 GB.
     actual = driver.inflate(5.0)  # B: 5 -> 0, L: 3 -> 8. B + L = 8 <= 8.
 
@@ -1139,19 +1139,19 @@ def test_overload_scenario_general_parameters():
     vm_configs = {cfg["id"]: cfg for cfg in sim.vm_configs}
 
     # VM1: C=6, B=4, min=2.
-    assert vm_configs["vm-1"]["configured_memory_gb"] == 6.0
-    assert vm_configs["vm-1"]["min_memory_gb"] == 2.0
-    assert vm_configs["vm-1"]["initial_backed_gb"] == 4.0
+    assert vm_configs["VM1"]["configured_memory_gb"] == 6.0
+    assert vm_configs["VM1"]["min_memory_gb"] == 2.0
+    assert vm_configs["VM1"]["initial_backed_gb"] == 4.0
 
     # VM2: C=6, B=6, min=2.
-    assert vm_configs["vm-2"]["configured_memory_gb"] == 6.0
-    assert vm_configs["vm-2"]["min_memory_gb"] == 2.0
-    assert vm_configs["vm-2"]["initial_backed_gb"] == 6.0
+    assert vm_configs["VM2"]["configured_memory_gb"] == 6.0
+    assert vm_configs["VM2"]["min_memory_gb"] == 2.0
+    assert vm_configs["VM2"]["initial_backed_gb"] == 6.0
 
     # VM3: C=4, B=4, min=2.
-    assert vm_configs["vm-3"]["configured_memory_gb"] == 4.0
-    assert vm_configs["vm-3"]["min_memory_gb"] == 2.0
-    assert vm_configs["vm-3"]["initial_backed_gb"] == 4.0
+    assert vm_configs["VM3"]["configured_memory_gb"] == 4.0
+    assert vm_configs["VM3"]["min_memory_gb"] == 2.0
+    assert vm_configs["VM3"]["initial_backed_gb"] == 4.0
 
     # Memoria livre inicial do host = 0 GB (backing total = 14 = BACKING_MAX).
     initial_backed = sum(float(cfg["initial_backed_gb"]) for cfg in sim.vm_configs)
@@ -1164,9 +1164,9 @@ def test_overload_scenario_three_vms():
     sim = Simulator("scenarios/overload.json")
     vm_ids = [cfg["id"] for cfg in sim.vm_configs]
     assert len(vm_ids) == 3
-    assert "vm-1" in vm_ids
-    assert "vm-2" in vm_ids
-    assert "vm-3" in vm_ids
+    assert "VM1" in vm_ids
+    assert "VM2" in vm_ids
+    assert "VM3" in vm_ids
 
 
 def test_overload_scenario_total_demand():
@@ -1266,17 +1266,17 @@ def test_overload_scenario_unmet_demand_expected():
         # Detalhamento por VM.
         per_vm = rec["per_vm"]
         # VM1: B=4, D=6, NA=2.
-        assert per_vm["vm-1"]["backed_gb"] == 4.0
-        assert per_vm["vm-1"]["demand_gb"] == 6.0
-        assert per_vm["vm-1"]["deficit_gb"] == 2.0
+        assert per_vm["VM1"]["backed_gb"] == 4.0
+        assert per_vm["VM1"]["demand_gb"] == 6.0
+        assert per_vm["VM1"]["deficit_gb"] == 2.0
         # VM2: B=6, D=6, NA=0.
-        assert per_vm["vm-2"]["backed_gb"] == 6.0
-        assert per_vm["vm-2"]["demand_gb"] == 6.0
-        assert per_vm["vm-2"]["deficit_gb"] == 0.0
+        assert per_vm["VM2"]["backed_gb"] == 6.0
+        assert per_vm["VM2"]["demand_gb"] == 6.0
+        assert per_vm["VM2"]["deficit_gb"] == 0.0
         # VM3: B=4, D=6, C=4 → NA = 2 (2 GB acima do configurado).
-        assert per_vm["vm-3"]["backed_gb"] == 4.0
-        assert per_vm["vm-3"]["demand_gb"] == 6.0
-        assert per_vm["vm-3"]["deficit_gb"] == 2.0
+        assert per_vm["VM3"]["backed_gb"] == 4.0
+        assert per_vm["VM3"]["demand_gb"] == 6.0
+        assert per_vm["VM3"]["deficit_gb"] == 2.0
 
 
 def test_overload_scenario_no_artificial_memory_creation():

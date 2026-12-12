@@ -188,18 +188,25 @@ class Hypervisor:
                 )
 
     def identify_needy(self) -> List[Tuple[VirtualMachine, float]]:
-        """Identifica VMs com deficit de backing.
+        """Identifica VMs com deficit atendivel (Nec_i > 0).
 
-        Retorna a lista ordenada por deficit decrescente (maior deficit
-        tem prioridade). Empates sao desempatados pelo id da VM, de
-        forma deterministica.
+        Usa o deficit atendivel dentro da memoria configurada
+        (Nec_i = max(0, min(D_i, C_i) - B_i)) em vez do deficit bruto
+        (D_i - B_i). Assim, uma VM com demanda acima da configuracao
+        (D_i > C_i) e backing ja no teto (B_i = C_i) nao e considerada
+        necessitada, pois a parcela acima de C_i nao e atendivel por
+        configuracao e nao deve motivar inflacao de doadoras.
+
+        Retorna a lista ordenada por deficit atendivel decrescente
+        (maior deficit tem prioridade). Empates sao desempatados pelo
+        id da VM, de forma deterministica.
 
         Returns:
-            Lista de tuplas (VM, deficit_GB).
+            Lista de tuplas (VM, deficit_atendivel_GB).
         """
         needy: List[Tuple[VirtualMachine, float]] = []
         for vm in self.vms:
-            deficit = vm.deficit_gb()
+            deficit = vm.attainable_deficit_gb()
             if deficit > 0:
                 needy.append((vm, deficit))
         needy.sort(key=lambda item: (-item[1], item[0].id))
@@ -243,7 +250,7 @@ class Hypervisor:
         for vm in self.vms:
             if vm.reclaimed_by_balloon_gb <= 0:
                 continue
-            if vm.current_demand_gb <= vm.backed_memory_gb:
+            if vm.attainable_deficit_gb() <= 0:
                 continue
             candidates.append(vm)
         return candidates
@@ -339,7 +346,7 @@ class Hypervisor:
 
         # Fase 3: Deflacao de baloes de VMs que voltaram a precisar de memoria.
         # Uma VM somente pode desinflar o proprio balao, limitado por:
-        #   delta = min(L, D - B, H, C - B)
+        #   delta = min(L, Nec_i, H, C - B)
         # A deflacao diminui L e aumenta B da propria VM na mesma quantidade,
         # e consome memoria fisica livre do host (H).
         deflation_ops = 0
@@ -349,7 +356,7 @@ class Hypervisor:
                 break
             to_deflate = min(
                 vm.reclaimed_by_balloon_gb,           # L: so o que ja foi cedido
-                vm.current_demand_gb - vm.backed_memory_gb,  # D - B: necessario
+                vm.attainable_deficit_gb(),           # Nec_i: necessario ate o teto C
                 host_free,                            # H: fisica livre no host
                 vm.configured_memory_gb - vm.backed_memory_gb,  # espaco ate C
             )

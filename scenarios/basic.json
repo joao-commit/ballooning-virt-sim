@@ -7,14 +7,24 @@
     "backing_max_gb": 14
   },
   "vms_iniciais": [
-    { "id": "VM1", "configurada_gb": 6, "respaldada_inicial_gb": 4, "demanda_inicial_gb": 5 },
-    { "id": "VM2", "configurada_gb": 6, "respaldada_inicial_gb": 6, "demanda_inicial_gb": 2 },
-    { "id": "VM3", "configurada_gb": 4, "respaldada_inicial_gb": 4, "demanda_inicial_gb": 3 }
+    { "id": "VM1", "configurada_gb": 6, "respaldada_inicial_gb": 4, "demanda_inicial_gb": 5, "min_memory_gb": 1 },
+    { "id": "VM2", "configurada_gb": 6, "respaldada_inicial_gb": 6, "demanda_inicial_gb": 2, "min_memory_gb": 2 },
+    { "id": "VM3", "configurada_gb": 4, "respaldada_inicial_gb": 4, "demanda_inicial_gb": 3, "min_memory_gb": 1 }
   ],
   "ciclos": [
     {
       "ciclo": 1,
       "descricao": "Estado inicial: VM1 demanda 5 GB com 4 GB respaldados (falta 1 GB). VM2 tem 6 GB respaldados e demanda 2 GB (sobra 4 GB).",
+      "demandas_gb": { "VM1": 5, "VM2": 2, "VM3": 3 }
+    },
+    {
+      "ciclo": 2,
+      "descricao": "Demandas mantidas: VM1=5, VM2=2, VM3=3. Rebalanceamento ja estabilizado.",
+      "demandas_gb": { "VM1": 5, "VM2": 2, "VM3": 3 }
+    },
+    {
+      "ciclo": 3,
+      "descricao": "Demandas mantidas: VM1=5, VM2=2, VM3=3. Sem deficit remanescente.",
       "demandas_gb": { "VM1": 5, "VM2": 2, "VM3": 3 }
     }
   ],
