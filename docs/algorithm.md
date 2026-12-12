@@ -25,7 +25,8 @@ H                = BACKING_MAX - soma(B_k para todo k)   # memória física livr
 E_i              = B_i                                    # disponível para aplicações
 NA_i             = max(0, D_i - B_i)                      # demanda não atendida
 S_i              = max(0, B_i - D_i)                      # superávit recuperável (doadora)
-Esp_i            = C_i - B_i                              # espaço configurado livre
+Esp_i            = C_i - B_i                              # espaço configurado livre (teto)
+Esp_real_i       = max(0, C_i - B_i - L_i)                # espaço real para alocação direta (desconta balão)
 Nec_i            = max(0, min(D_i, C_i) - B_i)            # déficit atendível (necessitada)
 ```
 
@@ -70,14 +71,19 @@ Ocorre dentro de `inflar`: o hipervisor reassume as páginas físicas do host qu
 
 ### 1.6 Redistribuição do backing físico
 
-O backing recuperado (agora em `H`) é disponibilizado para VMs necessitadas **apenas até o limite da memória configurada de cada uma** (`Esp_i = C_i - B_i`). Não há transferência direta VM→VM: o fluxo é sempre `VM doadora → hipervisor (H) → VM necessitada`.
+O backing recuperado (agora em `H`) é disponibilizado para VMs necessitadas. Duas grandezas de capacidade devem ser distinguidas:
+
+* **Espaço configurado livre:** `Esp_i = C_i - B_i` — quanto a VM ainda pode receber até atingir sua memória configurada.
+* **Espaço real para alocação direta:** `max(0, C_i - B_i - L_i)` — quanto a VM pode receber de backing físico do host no ciclo, descontando o espaço já ocupado pelo balão (`L_i`). Uma VM com balão inflado tem parte de sua capacidade configurada ocupada pelo balão, portanto não pode receber backing acima desse espaço real, sob risco de violar `B_i + L_i <= C_i`.
+
+A alocação direta de backing **não pode** utilizar o espaço já ocupado pelo balão. O limite efetivo de recebimento é o espaço real. Não há transferência direta VM→VM: o fluxo é sempre `VM doadora → hipervisor (H) → VM necessitada`.
 
 ### 1.7 Identificação de VMs
 
 | Tipo | Condição | Grandeza usada |
 |---|---|---|
-| **Doadora** | `B_i > D_i` | Superávit recuperável `S_i = B_i - D_i` |
-| **Necessitada** | `D_i > B_i` | Déficit atendível `Nec_i = min(D_i, C_i) - B_i` |
+| **Doadora** | `B_i > D_i` (superávit `S_i > 0`) | Superávit recuperável `S_i = B_i - D_i` |
+| **Necessitada** | `Nec_i > 0` (déficit atendível) | Déficit atendível `Nec_i = max(0, min(D_i, C_i) - B_i)` |
 
 Uma VM pode ser doadora em um ciclo e necessitada no próximo (cenário dinâmico).
 
@@ -179,7 +185,7 @@ PROCEDIMENTO ciclo(demandas: dicionario id -> GB):
 
     # Etapa 3: identificar VMs doadoras e necessitadas
     doadoras    = [vm para vm em vms se vm.B > vm.D]           # S_i > 0
-    necessitadas = [vm para vm em vms se vm.D > vm.B]          # Nec_i > 0
+    necessitadas = [vm para vm em vms se deficit_atendivel(vm) > 0]  # Nec_i > 0
 
     # Etapa 4/5: usar memoria livre do host primeiro (alocacao direta, sem balao)
     ordenar necessitadas por deficit_atendivel decrescente
@@ -187,24 +193,24 @@ PROCEDIMENTO ciclo(demandas: dicionario id -> GB):
         # Limite: a VM nao pode exceder B + L <= C. O espaco real para receber
         # backing e C - B - L (quando L > 0, parte do configurado ja esta ocupada pelo balao).
         espaco_real = vm.C - vm.B - vm.L
-        delta = min(vm.D - vm.B, vm.C - vm.B, espaco_real, H)
+        delta = min(deficit_atendivel(vm), vm.C - vm.B, espaco_real, H)
         se delta > 0:
             vm.B <- vm.B + delta
             H    <- H - delta
 
     # Etapa 5 (continuacao): enquanto houver necessitadas com deficit
-    #                       e doadoras com superavit recuperavel
-    enquanto existir vm em necessitadas com vm.D > vm.B
+    #                       atendivel e doadoras com superavit recuperavel
+    enquanto existir vm em necessitadas com deficit_atendivel(vm) > 0
            e existir d em doadoras com d.B > d.D:
 
         # Escolher doadora com maior superavit recuperavel
         d = doadora com maximo (d.B - d.D)
 
         # Escolher necessitada com maior deficit atendivel
-        v = necessitada com maximo (min(v.D - v.B, v.C - v.B))
+        v = necessitada com maximo deficit_atendivel(v)
 
         delta_doador  = d.B - d.D                                 # max recuperavel sem prejudicar d
-        delta_necess  = min(v.D - v.B, v.C - v.B)                 # o que v pode receber
+        delta_necess  = deficit_atendivel(v)                      # o que v pode receber (ate o teto C)
         delta = min(delta_doador, delta_necess)
 
         se delta <= 0: interromper laco
@@ -222,11 +228,11 @@ PROCEDIMENTO ciclo(demandas: dicionario id -> GB):
 
     # Etapa 6: deflacao quando apropriado
     # Politica adotada: devolver memoria fisica a VMs que tem balao inflado
-    #                  e que voltaram a ter demanda nao atendida,
+    #                  e que voltam a ter deficit atendivel (Nec_i > 0),
     #                  limitado pela memoria fisica disponivel.
     para cada vm em vms com vm.L > 0:
-        se vm.D > vm.B e H > 0:
-            delta = min(vm.L, vm.D - vm.B, H, vm.C - vm.B)
+        se deficit_atendivel(vm) > 0 e H > 0:
+            delta = min(vm.L, deficit_atendivel(vm), H, vm.C - vm.B)
             se delta > 0:
                 deflar(vm, delta)
 
@@ -240,7 +246,7 @@ O laço principal (Etapa 5) é guloso e iterado:
 
 * **Múltiplas doadoras:** em cada iteração escolhe-se a doadora com maior `S_i`. Após cada inflação, `S_i` dessa doadora diminui; ela pode ser escolhida novamente em iterações seguintes se ainda tiver superávit.
 * **Múltiplas necessitadas:** em cada iteração escolhe-se a necessitada com maior déficit atendível. O backing recuperado da doadora é direcionado prioritariamente a ela; se sobrar backing (não ocorre no fluxo acima porque `alocar` consome tudo o que foi recuperado, mas a estrutura permite), prossegue para a próxima necessitada.
-* **Término:** o laço termina quando não há mais necessitadas com `D > B` **ou** não há mais doadoras com `B > D`. Neste ponto, qualquer `NA_i` remanescente é não atendível por limitação física (não há superávit nem `H`).
+* **Término:** o laço termina quando não há mais necessitadas com `Nec_i > 0` **ou** não há mais doadoras com `B > D`. Neste ponto, qualquer `NA_i` remanescente é não atendível por limitação física (não há superávit nem `H`).
 
 > Ordem de prioridade adotada: maior superávit / maior déficit primeiro. Alternativa válida: alocação proporcional. A escolha deve ser fixada antes da implementação e documentada como parâmetro de política.
 

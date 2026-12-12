@@ -60,9 +60,10 @@ Grandezas derivadas por VM:
 * **Demanda não atendida:** `NA_i = max(0, D_i - B_i)`
 * **Superávit recuperável (candidata a doadora):** `S_i = max(0, B_i - D_i)`
   *É a quantidade máxima que pode ser recuperada da VM `i` sem prejudicar o atendimento da sua própria demanda.*
-* **Espaço configurado livre (capacidade de receber backing):** `Esp_i = C_i - B_i`
+* **Espaço configurado livre (teto de recebimento):** `Esp_i = C_i - B_i` — quanto a VM ainda pode receber até atingir sua memória configurada.
+* **Espaço real para alocação direta:** `Esp_real_i = max(0, C_i - B_i - L_i)` — quanto a VM pode receber de backing físico do host no ciclo, descontando o espaço já ocupado pelo balão (`L_i`). Uma VM com balão inflado ocupa parte de sua capacidade configurada com o balão, portanto não pode receber backing acima desse espaço real, sob risco de violar `B_i + L_i <= C_i`. A alocação direta de backing **não pode** utilizar o espaço já ocupado pelo balão.
 * **Déficit atendível (candidata a necessitada):** `Nec_i = max(0, min(D_i, C_i) - B_i)`
-  *A demanda só pode ser atendida até o teto configurado `C_i`; além disso só com reconfiguração da VM (fora do escopo do balão).*
+  *A demanda só pode ser atendida até o teto configurado `C_i`; além disso só com reconfiguração da VM (fora do escopo do balão). Uma VM com `D_i > C_i` e `B_i = C_i` não possui déficit atendível.*
 
 ### 3.5 Observações sobre a contabilidade e a aproximação didática
 
@@ -150,7 +151,8 @@ H                = BACKING_MAX - soma(B_i)
 E_i              = B_i
 NA_i             = max(0, D_i - B_i)
 S_i              = max(0, B_i - D_i)        # superávit recuperável (doadora)
-Esp_i            = C_i - B_i                 # espaço configurado livre
+Esp_i            = C_i - B_i                 # espaço configurado livre (teto)
+Esp_real_i       = max(0, C_i - B_i - L_i)   # espaço real para alocação direta
 Nec_i            = max(0, min(D_i, C_i) - B_i)  # déficit atendível (necessitada)
 ```
 
