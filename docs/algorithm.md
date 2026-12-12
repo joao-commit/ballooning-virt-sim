@@ -2,13 +2,13 @@
 
 **Projeto:** Simulação de Memory Ballooning para Rebalanceamento de Memória em Virtualização
 **Unidade padrão:** GB
-**Etapa:** Modelagem (pseudocódigo, sem implementação)
+**Estado:** Implementado em `src/hypervisor.py` (`Hypervisor.redistribute`), `src/simulator.py` e `src/metrics.py`.
 
 ---
 
 ## 1. Regras formais do Memory Ballooning
 
-Todas as regras abaixo são derivadas do modelo em `docs/memory_model.md` e devem ser implementadas exatamente como descritas para garantir consistência matemática.
+Todas as regras abaixo são derivadas do modelo em `docs/memory_model.md` e estão implementadas exatamente como descritas.
 
 ### 1.1 Constantes do host
 
@@ -32,12 +32,12 @@ Nec_i            = max(0, min(D_i, C_i) - B_i)            # déficit atendível 
 
 ### 1.3 Inflação do balão — `inflar(vm, delta)`
 
-**Definição:** o driver de balão da VM doadora aloca `delta` GB para o balão (retirando do pool disponível para aplicações) e o hipervisor recupera o backing físico correspondente dessas páginas, tornando-as memória livre do host.
+O driver de balão da VM doadora aloca `delta` GB para o balão (retirando do pool disponível para aplicações) e o hipervisor recupera o backing físico correspondente dessas páginas, tornando-as memória livre do host.
 
 **Pré-condições (obrigatórias):**
 1. `delta > 0`
-2. `delta <= B_vm - D_vm`  →  recupera **somente memória que não é necessária para atender a demanda** da VM doadora; após a inflação ainda vale `B_vm >= D_vm`.
-3. `delta <= B_vm`         →  não deixa backing negativo.
+2. `delta <= B_vm - D_vm` → recupera **somente memória que não é necessária para atender a demanda** da VM doadora; após a inflação ainda vale `B_vm >= D_vm`.
+3. `delta <= B_vm` → não deixa backing negativo.
 
 **Efeitos:**
 ```
@@ -50,13 +50,13 @@ H    <- H + delta
 
 ### 1.4 Deflação do balão — `deflar(vm, delta)`
 
-**Definição:** devolve `delta` GB de memória física à VM que anteriormente teve páginas recuperadas (tinha balão inflado).
+Devolve `delta` GB de memória física à VM que anteriormente teve páginas recuperadas (tinha balão inflado).
 
 **Pré-condições:**
 1. `delta > 0`
-2. `delta <= L_vm`         →  não desinfla mais do que está inflado.
-3. `delta <= H`            →  a deflação é **limitada pela disponibilidade de memória física no host**; se `H = 0`, a deflação é bloqueada.
-4. `B_vm + delta <= C_vm`  →  não excede a memória configurada da VM.
+2. `delta <= L_vm` → não desinfla mais do que está inflado.
+3. `delta <= H` → a deflação é **limitada pela disponibilidade de memória física no host**; se `H = 0`, a deflação é bloqueada.
+4. `B_vm + delta <= C_vm` → não excede a memória configurada da VM.
 
 **Efeitos:**
 ```
@@ -89,7 +89,7 @@ Uma VM pode ser doadora em um ciclo e necessitada no próximo (cenário dinâmic
 
 ### 1.8 Limites mínimos e máximos
 
-* `B_i` mínimo: `0` (ou parâmetro de segurança futuro; padrão 0 GB neste modelo).
+* `B_i` mínimo: `0` (ou `min_memory_gb` do cenário, quando informado).
 * `B_i` máximo: `C_i`.
 * `L_i` mínimo: `0`.
 * `soma(B_i)` máximo: `BACKING_MAX` (= 14 GB).
@@ -126,63 +126,35 @@ Em resumo: atender a demanda não atendida de qualquer VM tem prioridade sobre d
 
 ---
 
-## 2. Pseudocódigo do algoritmo de gerenciamento
+## 2. Algoritmo de gerenciamento (implementado em `hypervisor.redistribute`)
 
-```text
-CONSTANTES:
-    RAM_TOTAL      = 16.0   # GB
-    RESERVA_HOST   = 2.0    # GB
-    BACKING_MAX    = RAM_TOTAL - RESERVA_HOST   # 14 GB
+A redistribuição executa **três fases por ciclo**, nessa ordem:
 
-ESTADO GLOBAL:
-    vms: lista de objetos VM (cada uma com id, C, B, D, L)
-    H: memoria fisica livre do host  (derivada, nao armazenada como estado independente)
+### Fase 1 — Usar memória livre do host primeiro, inflar doadores apenas para o restante
 
-FUNCAO memoria_livre_host():
-    retornar BACKING_MAX - soma(vm.B para vm em vms)
+1. Identificar doadoras (`S_i > 0`) e necessitadas (`Nec_i > 0`).
+2. `total_needed = soma(déficits das necessitadas)`.
+3. `free_to_use = min(total_needed, H)` — usa primeiro a memória física livre do host.
+4. `remaining_needed = total_needed - free_to_use`.
+5. `to_free = max(0, min(remaining_needed, soma(S_i das doadoras)))` — quanto recuperar por inflação.
+6. Inflar doadoras (maior superávit primeiro) até cobrir `to_free`. Cada inflação bem-sucedida conta como 1 operação de inflação e adiciona o volume a `inflated_gb`.
 
-FUNCAO superavit_recuperavel(vm):
-    retornar max(0, vm.B - vm.D)
+> Nenhuma inflação ocorre quando a memória livre já é suficiente para atender todas as necessitadas.
 
-FUNCAO deficit_atendivel(vm):
-    retornar max(0, min(vm.D, vm.C) - vm.B)
+### Fase 2 — Alocar backing livre do host às necessitadas
 
-PROCEDIMENTO inflar(vm, delta):
-    # Pre-condicoes:
-    #   delta > 0
-    #   delta <= vm.B - vm.D        (so recupera memoria nao necessaria a demanda)
-    #   delta <= vm.B
-    se nao (delta > 0): falha "delta invalido"
-    se nao (delta <= vm.B - vm.D): falha "inflacao prejudicaria a demanda da doadora"
-    se nao (delta <= vm.B): falha "backup insuficiente"
-    vm.B <- vm.B - delta
-    vm.L <- vm.L + delta
-    # H e' derivada; apos a operacao, H aumenta em delta (implicit)
-    vm.contador_inflacoes += 1
-    vm.recuperado_total += delta
+Com a memória livre do host recalculada após as inflações, alocar backing direto (distinto de desinflação do próprio balão) a cada necessitada, limitado por `min(déficit, H, Esp_i)`. Cada alocação bem-sucedida conta como 1 operação de alocação e adiciona o volume a `allocated_gb`.
 
-PROCEDIMENTO deflar(vm, delta):
-    # Pre-condicoes:
-    #   delta > 0
-    #   delta <= vm.L
-    #   delta <= memoria_livre_host()
-    #   vm.B + delta <= vm.C
-    se nao (delta > 0): falha "delta invalido"
-    se nao (delta <= vm.L): falha "balao insuficiente"
-    se nao (delta <= memoria_livre_host()): falha "memoria fisica insuficiente para deflacao"
-    se nao (vm.B + delta <= vm.C): falha "excederia memoria configurada"
-    vm.B <- vm.B + delta
-    vm.L <- vm.L - delta
-    vm.contador_deflacoes += 1
+### Fase 3 — Deflação de balões próprios
 
-PROCEDIMENTO ciclo(demandas: dicionario id -> GB):
-    # Etapa 1: identificar demandas (atualizar estado das VMs)
-    para cada vm em vms:
-        vm.D <- demandas[vm.id]
+Desinflar balões de VMs que:
+* possuem balão inflado (`L_i > 0`);
+* voltaram a ter demanda não atendida (`D_i > B_i`);
+* e há memória física livre no host (`H > 0`).
 
-    # Etapa 2: memoria fisica livre no host
-    H <- memoria_livre_host()
+O volume é `min(L_i, D_i - B_i, H, C_i - B_i)`. Cada desinflação bem-sucedida conta como 1 operação de deflação e subtrai do estoque `L_i`, adicionando o volume a `deflated_gb`.
 
+<<<<<<< HEAD
     # Etapa 3: identificar VMs doadoras e necessitadas
     doadoras    = [vm para vm em vms se vm.B > vm.D]           # S_i > 0
     necessitadas = [vm para vm em vms se deficit_atendivel(vm) > 0]  # Nec_i > 0
@@ -249,42 +221,46 @@ O laço principal (Etapa 5) é guloso e iterado:
 * **Término:** o laço termina quando não há mais necessitadas com `Nec_i > 0` **ou** não há mais doadoras com `B > D`. Neste ponto, qualquer `NA_i` remanescente é não atendível por limitação física (não há superávit nem `H`).
 
 > Ordem de prioridade adotada: maior superávit / maior déficit primeiro. Alternativa válida: alocação proporcional. A escolha deve ser fixada antes da implementação e documentada como parâmetro de política.
+=======
+O algoritmo é **determinístico**: doadoras e necessitadas são ordenadas (maior superávit/déficit primeiro; empates desempatados pelo id da VM), de modo que o mesmo cenário produz sempre o mesmo resultado.
+>>>>>>> feature/experimentos
 
 ---
 
-## 3. Rastreamento exemplificado — Cenário A (básico)
+## 3. Rastreamento exemplificado — Cenário `basic`
 
 **Estado inicial (ciclo 0):**
 ```
-VM1: C=6  B=4  D=5  L=0   (NA=1, S=0,  Nec=1)
-VM2: C=6  B=6  D=2  L=0   (NA=0, S=4,  Nec=0)
-VM3: C=4  B=4  D=3  L=0   (NA=0, S=1,  Nec=0)
+vm-1: C=6  B=4  D=5  L=0   (NA=1, S=0,  Nec=1)
+vm-2: C=6  B=6  D=2  L=0   (NA=0, S=4,  Nec=0)
+vm-3: C=4  B=4  D=3  L=0   (NA=0, S=1,  Nec=0)
 H = 14 - (4+6+4) = 0
 ```
 
-**Ciclo 1 (demandas inalteradas: VM1=5, VM2=2, VM3=3):**
+**Ciclo 1 (demandas: vm-1=5, vm-2=2, vm-3=3):**
 
-| Ação | VM1 | VM2 | VM3 | H | Observação |
+| Ação | vm-1 | vm-2 | vm-3 | H | Observação |
 |---|---:|---:|---:|---:|---|
-| Início | B=4 | B=6 | B=4 | 0 | VM1 necessitada (Nec=1); VM2 e VM3 doadoras |
-| inflar(VM2, 1) | B=4 | B=5, L=1 | B=4 | 1 | Recupera 1 GB de VM2 (S2=4 >= 1; B2=5 >= D2=2 ✓) |
-| alocar p/ VM1 | B=5 | B=5 | B=4 | 0 | VM1 atendida (B1=5 = D1=5) |
+| Início | B=4 | B=6 | B=4 | 0 | vm-1 necessitada (Nec=1); vm-2 e vm-3 doadoras |
+| inflar(vm-2, 1) | B=4 | B=5, L=1 | B=4 | 1 | Recupera 1 GB de vm-2 (S2=4 >= 1; B2=5 >= D2=2 ✓) |
+| alocar p/ vm-1 | B=5 | B=5 | B=4 | 0 | vm-1 atendida (B1=5 = D1=5) |
 
 **Resultado do ciclo 1:**
 ```
-VM1: B=5  L=0  NA=0   (demanda atendida)
-VM2: B=5  L=1  NA=0   (sobra 3 GB acima da demanda)
-VM3: B=4  L=0  NA=0
+vm-1: B=5  L=0  NA=0   (demanda atendida)
+vm-2: B=5  L=1  NA=0   (balão inflado com 1 GB)
+vm-3: B=4  L=0  NA=0
 H = 0
-Verificacoes: soma(B)=14 = BACKING_MAX ✓; B_i <= C_i ✓ (5<=6, 5<=6, 4<=4); B_i+L_i <= C_i ✓
+Verificações: soma(B)=14 = BACKING_MAX ✓; B_i <= C_i ✓; B_i+L_i <= C_i ✓
 ```
 
 **Métricas do ciclo 1:**
-* Inflações: 1 (VM2, 1 GB); Deflações: 0.
-* Memória recuperada pelo balão: 1 GB.
+* Inflações: 1 (vm-2, 1 GB); Deflações: 0; Alocações: 1 (vm-1, 1 GB).
+* Memória recuperada pelo balão (estoque): 1 GB.
 * Demanda não atendida total: 0 GB.
 * Taxa de atendimento: (5+2+3)/(5+2+3) = 100%.
 
+<<<<<<< HEAD
 ---
 
 ### 3.1 Rastreamento numérico completo — Cenario B (dinamico)
@@ -379,14 +355,54 @@ Todas as operacoes preservam as invariantes do modelo em todos os ciclos.
 Uma simulação encerra quando:
 * todos os ciclos do cenário foram executados, **ou**
 * em um ciclo completo não ocorre nenhuma alteração de estado (`B`, `L`, `H` inalterados) e não há demanda não atendida passível de correção.
+=======
+Nos ciclos 2 e 3 do cenário `basic` as demandas não mudam, não há déficit, não há doadoras necessárias e não ocorrem operações.
+>>>>>>> feature/experimentos
 
 ---
 
-## 5. Ambiguidades e problemas conceituais a resolver antes da implementação
+## 4. Rastreamento exemplificado — Cenário `dynamic`
 
-1. **Granularidade da memória:** o modelo opera em GB contínuos (ex.: 1.5 GB). Páginas reais são alocadas em tamanhos fixos (KB/MB). Decidir se o simulador trabalha com valores contínuos ou quantiza em páginas (o que introduz arredondamento e possíveis "perdas" por fragmentação interna).
-2. **Mínimo de backing por VM:** atualmente `mínimo = 0`. Em sistemas reais, uma VM precisa de um mínimo para funcionar. Decidir se adicionar parâmetro `min_backing_i` e como ele afeta `S_i` (o superávit recuperável seria `max(0, B_i - max(D_i, min_backing_i))`).
-3. **Política exata de deflação:** o pseudocódigo desinfla apenas quando a VM com balão voltou a ter `D > B` e `H > 0`. Alternativa: desinflar periodicamente sempre que `H > 0` para reduzir a pressão sobre o guest. Essa decisão altera o número de operações de deflação e as métricas.
-4. **Desempate entre doadoras/necessitadas:** definido como "maior superávit/déficit primeiro"; pode ser substituído por proporcional ou round-robin sem alterar a estrutura do algoritmo.
-5. **Demanda acima do configurado (`D_i > C_i`):** não é tratada pelo balão (exigiria reconfiguração da VM, fora do escopo). Deve ser tratada como não atendível e reportada nas métricas.
-6. **Persistência do balão entre ciclos:** `L_i` persiste de ciclo para ciclo (uma VM permanece com balão inflado até que ocorra deflação). Isso deve ser explicitado no estado do simulador.
+O cenário `dynamic` tem 6 ciclos e demanda flutuante. Resumo por ciclo (modo **com ballooning**):
+
+| Ciclo | Demanda total | Atendida | Não atendida | Taxa | Inflação (ops/GB) | Deflação (ops/GB) | Alocação (ops/GB) | Estoque balão final |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 9 | 9 | 0 | 100% | 0 / 0 | 0 / 0 | 0 / 0 | 0 |
+| 2 | 12 | 12 | 0 | 100% | 0 / 0 | 0 / 0 | 2 / 2 | 0 |
+| 3 | 12 | 12 | 0 | 100% | 0 / 0 | 0 / 0 | 1 / 1 | 0 |
+| 4 | 12 | 12 | 0 | 100% | 1 / 2 | 0 / 0 | 1 / 2 | 2 |
+| 5 | 9 | 9 | 0 | 100% | 1 / 1 | 1 / 1 | 0 / 0 | 2 |
+| 6 | 11 | 11 | 0 | 100% | 0 / 0 | 0 / 0 | 0 / 0 | 2 |
+| **Total** | **65** | **65** | **0** | **100%** | **2 / 3** | **1 / 1** | **4 / 5** | **2** |
+
+* Ciclos 1–3: somente alocações da memória livre do host (H > 0), nenhuma inflação.
+* Ciclo 4: vm-2 demanda 8 GB (acima do backing de 5 GB); infla-se vm-1 (2 GB) e aloca-se para vm-2. Estoque sobe para 2 GB.
+* Ciclo 5: vm-2 demanda cai para 4 GB; desinfla-se 1 GB do próprio balão de vm-2 (volta para o backing dela) e infla-se 1 GB de vm-1. Estoque permanece 2 GB.
+* Ciclo 6: sem operações.
+
+Baseline (sem ballooning): nenhuma operação em nenhum ciclo; demanda não atendida total de 7 GB ao longo dos 6 ciclos (pico de 3 GB no ciclo 4), taxa ponderada de 89,23%. A taxa do **último ciclo** do baseline é 90,91% — não confunda com a taxa ponderada do experimento inteiro.
+
+---
+
+## 5. Regras de parada e encerramento
+
+Uma simulação encerra quando todos os ciclos do cenário foram executados.
+
+---
+
+## 6. Métricas e deltas (summary.json)
+
+Para cada cenário, `run_experiments.py` gera `results/<cenario>/summary.json` com:
+
+* `demand_total_gb`: soma da demanda de todos os ciclos (igual nos dois modos; nunca nulo).
+* `ballooning.aggregate` / `baseline.aggregate`: totais e taxa ponderada de todo o experimento.
+* `ballooning.last_cycle` / `baseline.last_cycle`: resultado do último ciclo (bloco separado).
+* `peak_unmet_gb`: pico de demanda não atendida em qualquer ciclo.
+* `total_inflated_gb`, `total_deflated_gb`, `total_allocated_gb`: volumes acumulados (GB).
+* `balloon_inflated_gb_end`: estoque atualmente inflado ao final (separado do histórico acumulado).
+* `difference_ballooning_minus_baseline`: deltas padronizados:
+  * `demand_unmet_reduction_gb = baseline − ballooning` (positivo = redução da não atendida graças ao ballooning);
+  * `service_rate_delta_pp = ballooning − baseline` (variação da taxa de atendimento);
+  * operações e volumes: `ballooning − baseline`.
+
+---

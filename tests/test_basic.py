@@ -1,17 +1,4 @@
-"""Testes basicos para os modulos do simulador de memory ballooning.
-
-Cobre:
-- Limites de backing minimo e maximo da VM.
-- Inflacao e deflacao corretas do driver de balao.
-- Impossibilidade de deflacionar memoria nao previamente inflada pela
-  mesma VM.
-- Alocacao de backing pelo hipervisor.
-- Restricao fisica do host (registro rejeitado quando excede a RAM).
-- Preservacao da demanda das VMs doadoras.
-- Comportamento sem memoria livre.
-- Determinismo da redistribuicao.
-- Execucao dos cenarios com e sem ballooning.
-"""
+"""Testes do simulador de memory ballooning."""
 
 from __future__ import annotations
 
@@ -832,20 +819,8 @@ def test_inflation_only_for_remaining_after_free_memory():
       - Disponibilizar os 3 GB necessarios para alocacao.
     """
     # VM1: backed=6, demanda=2, C=8 (doadora, S=4).
-    # VM2: backed=5, demanda=8, C=8 (deficit 3).
-    # Total backed = 11 => H = 14 - 11 = 3 GB... nao, queremos H=1.
-    # Ajuste: VM1 backed=7, demanda=2 (S=5); VM2 backed=6, demanda=8 (deficit 2)... 
-    # Queremos H=1 e deficit total=3.
-    # VM1: backed=6, demanda=2 (S=4); VM2: backed=7, demanda=8 (deficit 1)... deficit so 1.
-    # Vamos usar: VM1 backed=6 (S=4), VM2 backed=7 (D=8, deficit 1)... nao da 3.
-    # Para H=1: total backed = 13. VM1=6, VM2=7 => 13. VM2 demanda=8 => deficit 1. Nao chega a 3.
-    # Precisamos de deficit total 3 com H=1.
-    # VM1: backed=6, demanda=2 (S=4, doadora). VM2: backed=7, demanda=8 (deficit 1).
-    # Total = 13, H=1. Deficit total = 1. Nao eh 3.
-    # Vamos usar 3 VMs para criar H=1 e deficit=3:
-    # VM1 (doadora): backed=6, demanda=2, C=8 => S=4
-    # VM2 (necessitada): backed=6, demanda=8, C=8 => deficit 2
-    # VM3 (necessitada): backed=1, demanda=2, C=8 => deficit 1
+    # VM2: backed=6, demanda=8, C=8 (deficit 2).
+    # VM3: backed=1, demanda=2, C=8 (deficit 1)
     # Total backed = 13 => H = 1. Deficit total = 3.
     hv = Hypervisor(total_ram_gb=16.0, host_reservation_gb=2.0)
     vm1 = VirtualMachine("VM1", "Doadora", 8.0, 0.0, 6.0)
@@ -885,12 +860,6 @@ def test_partial_free_memory_and_partial_donor_capacity():
     Situacao: H=2, deficit total=5, capacidade dos doadores=4.
     Esperado: usar 2 GB livres, recuperar 3 GB por inflacao (limitado por capacidade 4).
     """
-    # VM1 (doadora): backed=6, demanda=2, C=8 => S=4
-    # VM2 (necessitada): backed=5, demanda=8, C=8 => deficit 3
-    # VM3 (necessitada): backed=2, demanda=4, C=8 => deficit 2
-    # Total backed = 13 => H = 1... precisamos H=2.
-    # Ajuste: VM1=5, VM2=5, VM3=1 => total=11, H=3. Nao.
-    # Para H=2: total backed = 12.
     # VM1 (doadora): backed=5, demanda=2, C=8 => S=3
     # VM2 (necessitada): backed=5, demanda=8, C=8 => deficit 3
     # VM3 (necessitada): backed=2, demanda=3, C=8 => deficit 1

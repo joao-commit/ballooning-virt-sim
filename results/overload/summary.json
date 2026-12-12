@@ -1,0 +1,73 @@
+{
+  "scenario": "overload",
+  "host": {
+    "total_ram_gb": 16.0,
+    "host_reservation_gb": 2.0,
+    "backing_max_gb": 14.0
+  },
+  "demand_total_gb": 90.0,
+  "ballooning": {
+    "aggregate": {
+      "total_cycles": 5,
+      "demand_total_gb": 90.0,
+      "demand_met_gb": 70.0,
+      "demand_unmet_gb": 20.0,
+      "weighted_service_rate": 0.7777777777777778
+    },
+    "last_cycle": {
+      "cycle": 5,
+      "host_free_gb": 0.0,
+      "total_backed_gb": 14.0,
+      "total_reclaimed_gb": 0.0,
+      "total_demand_gb": 18.0,
+      "total_demand_met_gb": 14.0,
+      "total_unmet_gb": 4.0,
+      "service_rate": 0.7777777777777778
+    },
+    "peak_unmet_gb": 4.0,
+    "total_inflation_ops": 0,
+    "total_deflation_ops": 0,
+    "total_allocation_ops": 0,
+    "total_inflated_gb": 0.0,
+    "total_deflated_gb": 0.0,
+    "total_allocated_gb": 0.0,
+    "balloon_inflated_gb_end": 0.0
+  },
+  "baseline": {
+    "aggregate": {
+      "total_cycles": 5,
+      "demand_total_gb": 90.0,
+      "demand_met_gb": 70.0,
+      "demand_unmet_gb": 20.0,
+      "weighted_service_rate": 0.7777777777777778
+    },
+    "last_cycle": {
+      "cycle": 5,
+      "host_free_gb": 0.0,
+      "total_backed_gb": 14.0,
+      "total_reclaimed_gb": 0.0,
+      "total_demand_gb": 18.0,
+      "total_demand_met_gb": 14.0,
+      "total_unmet_gb": 4.0,
+      "service_rate": 0.7777777777777778
+    },
+    "peak_unmet_gb": 4.0,
+    "total_inflation_ops": 0,
+    "total_deflation_ops": 0,
+    "total_allocation_ops": 0,
+    "total_inflated_gb": 0.0,
+    "total_deflated_gb": 0.0,
+    "total_allocated_gb": 0.0,
+    "balloon_inflated_gb_end": 0.0
+  },
+  "difference_ballooning_minus_baseline": {
+    "demand_unmet_reduction_gb": 0.0,
+    "service_rate_delta_pp": 0.0,
+    "inflation_ops_diff": 0,
+    "deflation_ops_diff": 0,
+    "allocation_ops_diff": 0,
+    "total_inflated_gb_diff": 0.0,
+    "total_deflated_gb_diff": 0.0,
+    "total_allocated_gb_diff": 0.0
+  }
+}

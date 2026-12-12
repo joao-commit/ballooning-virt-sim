@@ -35,7 +35,7 @@ class Hypervisor:
 
         Args:
             total_ram_gb: RAM fisica total em GB. Deve ser > 0.
-            host_reservation_gb: Reserva do host em GB. Deve ser >= 0 e <= total_ram.
+            host_reservation_gb: Memoria reservada para o host (GB). Deve ser >= 0 e <= total_ram.
 
         Raises:
             ValueError: Se os valores forem invalidos.
@@ -188,21 +188,14 @@ class Hypervisor:
                 )
 
     def identify_needy(self) -> List[Tuple[VirtualMachine, float]]:
-        """Identifica VMs com deficit atendivel (Nec_i > 0).
+        """Identifica VMs com deficit de backing.
 
-        Usa o deficit atendivel dentro da memoria configurada
-        (Nec_i = max(0, min(D_i, C_i) - B_i)) em vez do deficit bruto
-        (D_i - B_i). Assim, uma VM com demanda acima da configuracao
-        (D_i > C_i) e backing ja no teto (B_i = C_i) nao e considerada
-        necessitada, pois a parcela acima de C_i nao e atendivel por
-        configuracao e nao deve motivar inflacao de doadoras.
-
-        Retorna a lista ordenada por deficit atendivel decrescente
-        (maior deficit tem prioridade). Empates sao desempatados pelo
-        id da VM, de forma deterministica.
+        Retorna a lista ordenada por deficit decrescente (maior deficit
+        tem prioridade). Empates sao desempatados pelo id da VM, de
+        forma deterministica.
 
         Returns:
-            Lista de tuplas (VM, deficit_atendivel_GB).
+            Lista de tuplas (VM, deficit_GB).
         """
         needy: List[Tuple[VirtualMachine, float]] = []
         for vm in self.vms:
@@ -346,7 +339,7 @@ class Hypervisor:
 
         # Fase 3: Deflacao de baloes de VMs que voltaram a precisar de memoria.
         # Uma VM somente pode desinflar o proprio balao, limitado por:
-        #   delta = min(L, Nec_i, H, C - B)
+        #   delta = min(L, D - B, H, C - B)
         # A deflacao diminui L e aumenta B da propria VM na mesma quantidade,
         # e consome memoria fisica livre do host (H).
         deflation_ops = 0

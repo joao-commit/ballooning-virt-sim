@@ -3,7 +3,7 @@
 **Projeto:** Simulação de Memory Ballooning para Rebalanceamento de Memória em Virtualização
 **Disciplina:** Sistemas Operacionais
 **Unidade padrão:** GB (gigabytes)
-**Etapa:** Modelagem (sem implementação)
+**Estado:** Implementado em `src/` e validado por testes automatizados (`tests/`).
 
 ---
 
@@ -27,11 +27,17 @@ Cada VM `i` é modelada pelos seguintes atributos de estado:
 
 | Atributo | Símbolo | Tipo | Descrição |
 |---|---|---|---|
-| Identificador | `id` | string | `VM1`, `VM2`, `VM3` |
+| Identificador | `id` | string | `vm-1`, `vm-2`, `vm-3` |
 | Memória configurada | `C_i` | GB (constante) | Teto da VM; não muda durante a execução |
+<<<<<<< HEAD
 | Memória respaldada | `B_i` | GB | Páginas físicas do host alocadas à VM. Representa a memória física que o host disponibiliza à VM; não é a memória livre das aplicações do guest. |
 | Demanda das aplicações | `D_i` | GB | Memória que as aplicações dentro do guest solicitam no ciclo atual. Aproximação didática: trata-se de um valor agregado (em GB) que representa o quanto as aplicações gostariam de ter respaldado; o guest é modelado como um único consumidor de memória. |
 | Tamanho do balão | `L_i` | GB | Memória alocada pelo driver de balão dentro do guest; indisponível para aplicações e sem backing físico após recuperação. |
+=======
+| Memória respaldada | `B_i` | GB | Páginas físicas do host alocadas à VM |
+| Demanda das aplicações | `D_i` | GB | Memória que as aplicações dentro do guest solicitam no ciclo atual |
+| Tamanho do balão (estoque atual) | `L_i` | GB | Memória alocada pelo driver de balão dentro do guest; indisponível para aplicações e sem backing físico após recuperação. **Este é o estoque atual ao final do ciclo, não o volume acumulado histórico.** |
+>>>>>>> feature/experimentos
 
 Variável global do host:
 
@@ -49,12 +55,33 @@ Devem ser verdadeiros **em todo instante** da simulação:
 2. **Limite do balão dentro do configurado:** `0 <= L_i` e `B_i + L_i <= C_i`
    *Interpretação:* o guest não pode alocar (aplicações + balão) além do que está configurado.
 3. **Limite físico do host:** `soma(B_i para todo i) <= BACKING_MAX`
-4. **Memória livre do host:** `H = BACKING_MAX - soma(B_i)`  → logo `H >= 0` sempre.
+4. **Memória livre do host:** `H = BACKING_MAX - soma(B_i)` → logo `H >= 0` sempre.
 5. **Memória disponível para aplicações:** `E_i = B_i`
 
 > Justificativa de `E_i = B_i`: quando o balão é inflado, as páginas alocadas pelo driver deixam de ter backing físico (são recuperadas pelo hipervisor) e deixam de contar em `B_i`. Assim, toda memória respaldada remanescente da VM está disponível para aplicações. O balão `L_i` representa memória que o guest alocou e que já teve o backing físico retirado — por isso não está nem em `B_i` nem disponível para apps.
 
-Grandezas derivadas por VM:
+---
+
+## 4. Distinção entre estoque atual e volumes acumulados
+
+O simulador separa duas grandezas que costumam ser confundidas:
+
+| Grandeza | Símbolo | Significado |
+|---|---|---|
+| **Estoque atual do balão ao final do ciclo** | `L_i` (ou `total_reclaimed_gb` por ciclo) | Quantidade atualmente inflada no balão da VM naquele instante. É um estado (estoque), não um acumulado. |
+| **Volume acumulado de inflações** | `total_inflated_gb` | Soma de tudo o que foi inflado ao longo de todos os ciclos. |
+| **Volume acumulado de deflações** | `total_deflated_gb` | Soma de tudo o que foi desinflado ao longo de todos os ciclos. |
+
+Relação entre elas (ao final da simulação):
+```
+estoque_atual_total = total_inflated_gb - total_deflated_gb
+```
+
+Por exemplo, no cenário `dynamic` com ballooning: `total_inflated_gb = 3.0`, `total_deflated_gb = 1.0`, logo o estoque atual ao final é `2.0 GB` (que confere com `total_reclaimed_gb` do último ciclo). Isso mostra que o balão terminou com 2 GB inflados, embora 3 GB tenham sido inflados ao longo do experimento (1 GB foi depois desinflado).
+
+---
+
+## 5. Grandezas derivadas por VM
 
 * **Memória disponível para aplicações:** `E_i = B_i`
 * **Demanda não atendida:** `NA_i = max(0, D_i - B_i)`
@@ -75,43 +102,61 @@ Grandezas derivadas por VM:
 
 ---
 
-## 4. Cenário base — configuração inicial (ciclo 0)
+## 6. Métricas agregadas do experimento (summary)
 
-**Parâmetros do host:**
+Para cada modo (com/sem ballooning) o resumo agrega todos os ciclos:
+
+| Métrica | Significado |
+|---|---|
+| `total_demand_gb` | Soma da demanda de todos os ciclos |
+| `total_demand_met_gb` | Soma da demanda atendida de todos os ciclos |
+| `total_demand_unmet_gb` | Soma da demanda não atendida de todos os ciclos |
+| `weighted_service_rate` | `total_demand_met_gb / total_demand_gb` (taxa ponderada pelo volume, não média aritmética das taxas por ciclo) |
+| `peak_unmet_gb` | Pico (máximo) de demanda não atendida em qualquer ciclo |
+| `total_inflation_ops` / `total_deflation_ops` / `total_allocation_ops` | Contagem acumulada de operações |
+| `total_inflated_gb` / `total_deflated_gb` / `total_allocated_gb` | Volume acumulado (GB) de inflação, deflação e alocação |
+| `last_cycle.*` | Resultado do último ciclo (bloco separado; não confunda com agregados) |
+| `balloon_inflated_gb_end` | Estoque atualmente inflado no balão ao final (separado do histórico acumulado) |
+
+---
+
+## 7. Parâmetros do host e cenário base
+
+**Parâmetros do host (comuns aos três cenários):**
 
 * RAM física total: `RAM_TOTAL = 16 GB`
 * Reserva obrigatória do host: `RESERVA_HOST = 2 GB`
 * Backing máximo disponível para VMs: `BACKING_MAX = 16 - 2 = 14 GB`
 
-**Configuração inicial das VMs:**
+**Configuração inicial do cenário `basic` (ciclo 0):**
 
 | VM | `C_i` (configurada) | `B_i` (respaldada inicial) | `D_i` (demanda inicial) | `E_i` | `NA_i` | `S_i` | `Nec_i` |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| VM1 | 6 | 4 | 5 | 4 | 1 | 0 | 1 |
-| VM2 | 6 | 6 | 2 | 6 | 0 | 4 | 0 |
-| VM3 | 4 | 4 | 3 | 4 | 0 | 1 | 0 |
+| vm-1 | 6 | 4 | 5 | 4 | 1 | 0 | 1 |
+| vm-2 | 6 | 6 | 2 | 6 | 0 | 4 | 0 |
+| vm-3 | 4 | 4 | 3 | 4 | 0 | 1 | 0 |
 
-**Verificações de consistência do estado inicial:**
+**Verificações de consistência do estado inicial (basic):**
 
 * `B_1 + B_2 + B_3 = 4 + 6 + 4 = 14 = BACKING_MAX` → `H = 0` ✓
 * `soma(B_i) + RESERVA_HOST = 14 + 2 = 16 = RAM_TOTAL` (limite físico respeitado) ✓
 * `B_i <= C_i` para toda VM ✓
 * `B_i + L_i <= C_i` com `L_i = 0` inicialmente ✓
 
-> Observação importante: no estado inicial o host não tem memória física livre (`H = 0`). Qualquer atendimento de nova demanda exige **primeiro** inflar balões em VMs doadoras (recuperando backing físico) e só então redistribuir esse backing para VMs necessitadas.
+> Observação importante: no estado inicial do cenário `basic` o host não tem memória física livre (`H = 0`). Qualquer atendimento de nova demanda exige **primeiro** inflar balões em VMs doadoras (recuperando backing físico) e só então redistribuir esse backing para VMs necessitadas.
 
 ---
 
-## 5. Operações primitivas do balão
+## 8. Operações primitivas do balão
 
-### 5.1 Inflação do balão — `inflar(vm, delta)`
+### 8.1 Inflação do balão — `inflar(vm, delta)`
 
 Recupera `delta` GB de memória física de uma VM doadora.
 
 *Pré-condições (todas obrigatórias):*
 1. `delta > 0`
-2. `delta <= B_vm - D_vm`  →  só recupera memória **não necessária para atender a demanda** da VM (após inflação, `B_vm >= D_vm` ainda vale)
-3. `delta <= B_vm`  →  não deixa backing negativo
+2. `delta <= B_vm - D_vm` → só recupera memória **não necessária para atender a demanda** da VM (após inflação, `B_vm >= D_vm` ainda vale)
+3. `delta <= B_vm` → não deixa backing negativo
 
 *Efeitos:*
 ```
@@ -120,17 +165,17 @@ L_vm  <- L_vm + delta
 H     <- H + delta
 ```
 
-*Invariantes preservados:* `B_vm - delta >= D_vm` (demanda ainda atendida); `B_vm + L_vm` é conservado ((B-delta)+(L+delta) = B+L <= C) ✓; `H` continua >= 0.
+*Invariantes preservados:* `B_vm - delta >= D_vm` (demanda ainda atendida); `B_vm + L_vm` é conservado; `H` continua >= 0.
 
-### 5.2 Deflação do balão — `deflar(vm, delta)`
+### 8.2 Deflação do balão — `deflar(vm, delta)`
 
 Devolve `delta` GB de memória física a uma VM que anteriormente teve páginas recuperadas (tinha balão inflado).
 
 *Pré-condições:*
 1. `delta > 0`
-2. `delta <= L_vm`  →  não desinfla mais do que está inflado
-3. `delta <= H`  →  deflação limitada pela disponibilidade de memória física no host
-4. `B_vm + delta <= C_vm`  →  não excede memória configurada da VM
+2. `delta <= L_vm` → não desinfla mais do que está inflado
+3. `delta <= H` → deflação limitada pela disponibilidade de memória física no host
+4. `B_vm + delta <= C_vm` → não excede memória configurada da VM
 
 *Efeitos:*
 ```
@@ -139,11 +184,11 @@ L_vm  <- L_vm - delta
 H     <- H - delta
 ```
 
-> A deflação pode ser limitada pela memória física do host: se `H = 0`, não há páginas físicas para devolver e a deflação não ocorre.
+> A deflação pode ser limitada pela memória física do host: se `H = 0`, não há páginas físicas para devolver e a deflação é bloqueada.
 
 ---
 
-## 6. Fórmulas resumidas
+## 9. Fórmulas resumidas
 
 ```
 BACKING_MAX      = RAM_TOTAL - RESERVA_HOST                  (= 14 GB)
@@ -154,11 +199,13 @@ S_i              = max(0, B_i - D_i)        # superávit recuperável (doadora)
 Esp_i            = C_i - B_i                 # espaço configurado livre (teto)
 Esp_real_i       = max(0, C_i - B_i - L_i)   # espaço real para alocação direta
 Nec_i            = max(0, min(D_i, C_i) - B_i)  # déficit atendível (necessitada)
+estoque_atual    = total_inflated_gb - total_deflated_gb
+weighted_rate    = total_demand_met_gb / total_demand_gb
 ```
 
 ---
 
-## 7. Situações em que a demanda não pode ser atendida
+## 10. Situações em que a demanda não pode ser atendida
 
 1. `D_i > C_i`: a demanda excede a memória configurada da VM. O máximo atendível é `C_i`, mesmo que haja memória física livre no host. A parcela `D_i - C_i` é não atendível por definição de configuração.
 2. `H = 0` e não existe VM doadora com `S_i > 0`: não há memória física para recuperar; `NA_i` persiste.

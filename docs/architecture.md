@@ -3,7 +3,7 @@
 **Projeto:** Simulação de Memory Ballooning para Rebalanceamento de Memória em Virtualização
 **Linguagem:** Python (execução por terminal)
 **Unidade padrão:** GB
-**Etapa:** Modelagem (sem implementação)
+**Estado:** Implementado em `src/`; experimentos executados e resultados gerados em `results/`; testes automatizados em `tests/`.
 
 ---
 
@@ -11,9 +11,10 @@
 
 * **Simulação, não driver de kernel:** nenhum código é executado no espaço de kernel. Tudo roda em modo usuário por terminal.
 * **Responsabilidades independentes:** cada módulo tem um papel bem definido e se comunica por interfaces simples (funções/métodos e estruturas de dados).
-* **Arquitetura simples e didática:** adequada a um trabalho acadêmico de dois integrantes; sem frameworks, dependências externas ou camadas desnecessárias.
-* **Entrada/saída por terminal:** parâmetros de execução via argumentos de linha de comando (`main.py`); resultados gravados em `results/`.
-* **Determinismo:** dado o mesmo cenário e a mesma sequência de demandas, o simulador deve produzir os mesmos resultados (útil para testes e comparação de cenários).
+* **Arquitetura simples e didática:** adequada a um trabalho acadêmico; sem frameworks, dependências externas desnecessárias ou camadas excessivas.
+* **Entrada/saída por terminal:** parâmetros de execução via argumentos de linha de comando (`src/main.py`); resultados gravados em `results/`.
+* **Execução de experimentos:** `run_experiments.py` executa os três cenários nos dois modos (com/sem ballooning), grava CSVs/JSONs, `summary.json` por cenário e 5 gráficos por cenário em `results/plots/<cenario>/`.
+* **Determinismo:** dado o mesmo cenário e a mesma sequência de demandas, o simulador produz os mesmos resultados (útil para testes e comparação de cenários).
 
 ---
 
@@ -22,19 +23,19 @@
 ```mermaid
 graph TD
     %% Módulos de negócio
-    VM[virtual_machine.py<br/>VM: estado C, B, D, L]
-    BD[balloon_driver.py<br/>Driver: inflar/deflar por VM]
-    HYP[hypervisor.py<br/>Hipervisor: política global, ciclo]
-    SIM[simulator.py<br/>Simulador: orquestra ciclos e cenários]
-    MET[metrics.py<br/>Métricas: coleta e relatórios]
-    MAIN[main.py<br/>CLI: entry point]
+    VM[src/virtual_machine.py<br/>VM: estado C, B, D, L, min]
+    BD[src/balloon_driver.py<br/>Driver: inflar/deflar por VM]
+    HYP[src/hypervisor.py<br/>Hipervisor: política global, 3 fases por ciclo]
+    SIM[src/simulator.py<br/>Simulador: orquestra ciclos e cenários]
+    MET[src/metrics.py<br/>Métricas: coleta, agregado e summary]
+    RUN[run_experiments.py<br/>Experimentos: 3 cenários x 2 modos]
 
     %% Estruturas auxiliares
     S[scenarios/<br/>definições JSON de cenários]
-    R[results/<br/>saídas: CSV, logs, relatórios]
-    T[tests/<br/>testes unitários]
+    R[results/<br/>saídas: CSV, JSON, summary, gráficos PNG]
+    T[tests/<br/>testes automatizados pytest]
 
-    MAIN --> SIM
+    RUN --> SIM
     SIM --> S
     SIM --> HYP
     SIM --> MET
@@ -42,10 +43,9 @@ graph TD
     HYP --> VM
     BD --> VM
     MET --> VM
-    MET --> HYP
     SIM --> R
 
-    style MAIN fill:#f9f,stroke:#333
+    style RUN fill:#f9f,stroke:#333
     style SIM fill:#bbf,stroke:#333
     style HYP fill:#bbf,stroke:#333
     style BD fill:#bfb,stroke:#333
@@ -54,155 +54,149 @@ graph TD
 ```
 
 **Fluxo de execução por ciclo:**
-`main.py` → `simulator.py` (inicia/avança ciclo) → `hypervisor.py` (executa política de ballooning) → `balloon_driver.py` (opera `inflar`/`deflar` nas VMs) → `virtual_machine.py` (atualiza estado `B`, `L`) → `metrics.py` (registra métricas) → `results/`.
+`simulator.py` → `hypervisor.py` (executa política de ballooning: 3 fases) → `balloon_driver.py` (opera `inflar`/`deflar` nas VMs) → `virtual_machine.py` (atualiza estado `B`, `L`) → `metrics.py` (registra métricas) → `results/`.
 
 ---
 
 ## 3. Módulos e responsabilidades
 
-### 3.1 `virtual_machine.py`
-**Responsabilidade:** representar o estado e as invariantes de uma única VM. É um "modelo de dados com validação", não contém política de ballooning.
+### 3.1 `src/virtual_machine.py`
+**Responsabilidade:** representar o estado e as invariantes de uma única VM. Modelo de dados com validação; não contém política de ballooning.
 
-**Atributos:** `id`, `C` (configurada), `B` (respaldada), `D` (demanda), `L` (balão).
+**Atributos:** `id`, `C` (configurada), `B` (respaldada), `D` (demanda), `L` (balão/estoque), `min_memory_gb` (mínimo operacional).
 
-**Interface proposta:**
-* `VM(id, C, B_inicial, D_inicial)` — construtor; valida `0 <= B <= C` e `B + L <= C` (com `L=0` inicialmente).
-* `atualizar_demanda(nova_D: float)`
-* `inflar(delta: float)` — aplica `B -= delta; L += delta`; levanta exceção se violar pré-condição do modelo de memória.
-* `deflar(delta: float)` — aplica `B += delta; L -= delta`; valida contra `H` (recebido como parâmetro) e `C`.
-* `propriedades derivadas:` `disponivel_apps`, `demanda_nao_atendida`, `superavit_recuperavel`, `espaco_configurado_livre`, `deficit_atendivel`.
-* `esta_consistente()` — retorna booleano verificando todos os invariantes do `docs/memory_model.md`.
+**Interface:**
+* `VirtualMachine(id, name, configured_memory_gb, min_memory_gb, initial_backed_gb)` — construtor; valida `0 <= B <= C`, `B >= min`, `B + L <= C`.
+* `update_demand(demand_gb)`
+* `deficit_gb()` → `max(0, D - B)`
+* `surplus_gb()` → `max(0, B - D)`
+* `max_reclaimable_gb()` → `max(0, min(B - D, B - min))`
+* `can_receive_gb()` → `max(0, min(C - B, L))`
+* `status_dict()` → dicionário com o estado atual.
 
-### 3.2 `balloon_driver.py`
-**Responsabilidade:** encarna o driver de balão *dentro* de cada VM. Expõe apenas as operações primitivas `inflar` e `deflar`, com validação de pré-condições (memória não necessária à demanda; limite do balão). Não decide quem é doadora ou necessitada.
+### 3.2 `src/balloon_driver.py`
+**Responsabilidade:** encarna o driver de balão *dentro* de cada VM. Expõe apenas as operações primitivas `inflate` e `deflate`, com validação de pré-condições (memória não necessária à demanda; limite do balão). Não decide quem é doadora ou necessitada.
 
-**Interface proposta:**
-* `inflar(vm: VM, delta: float)` → bool (True se executado)
-* `deflar(vm: VM, delta: float, host_livre: float)` → bool
-* `superavit_recuperavel(vm: VM)` → float
-* `espaco_recebimento(vm: VM)` → float
+**Interface:**
+* `inflate(amount_gb)` → GB efetivamente inflado; atualiza `B`, `L`, estoque do driver e contador de operações.
+* `deflate(amount_gb)` → GB efetivamente desinflado; atualiza `B`, `L`, estoque do driver e contador de operações.
+* `metrics_dict()` → dicionário com métricas do driver.
 
-### 3.3 `hypervisor.py`
-**Responsabilidade:** detém a política global de rebalanceamento. Identifica doadoras e necessitadas, ordena alocações, chama o driver de balão e controla o uso da memória física livre do host. Não sabe como as métricas são armazenadas (delega ao `metrics.py`).
+### 3.3 `src/hypervisor.py`
+**Responsabilidade:** detém a política global de rebalanceamento. Identifica doadoras e necessitadas, executa as 3 fases do ciclo (memória livre primeiro → inflação de doadores → alocação → deflação de balões próprios), controla o uso da memória física livre do host e valida invariantes físicas (`soma(B) + reserva <= RAM` e `B_i + L_i <= C_i`).
 
-**Interface proposta:**
-* `Hipervisor(vms: list[VM], backing_max: float)`
-* `memoria_livre_host()` → float
-* `identificar_doadoras()` → list[VM] (ordenadas por superávit decrescente)
-* `identificar_necessitadas()` → list[VM] (ordenadas por déficit decrescente)
-* `executar_ciclo(demandas: dict[id, float])` → None (executa as 8 etapas do algoritmo)
+**Interface:**
+* `host_free_memory_gb()` → `BACKING_MAX - soma(B_i)` (valor bruto, pode ser negativo se a restrição física for violada).
+* `allocate_backing(vm_id, amount_gb)` → GB efetivamente alocado.
+* `redistribute()` → executa uma rodada completa e retorna dicionário com volumes e contagens (`inflated_total_gb`, `deflated_total_gb`, `allocated_total_gb`, `inflation_ops`, `deflation_ops`, `allocation_ops`, `operations`).
+* `snapshot()` → estado atual de todas as VMs.
 
-### 3.4 `simulator.py`
-**Responsabilidade:** orquestração de simulações completas. Carrega um cenário de `scenarios/`, avança ciclo a ciclo aplicando a sequência de demandas, aciona o hipervisor, coleta métricas e grava saídas em `results/`.
+### 3.4 `src/simulator.py`
+**Responsabilidade:** orquestração de simulações completas. Carrega um cenário de `scenarios/`, avança ciclo a ciclo aplicando a sequência de demandas, aciona o hipervisor (modo com/sem ballooning), coleta métricas e retorna um `MetricsCollector`.
 
-**Interface proposta:**
-* `carregar_cenario(caminho_arquivo)` → dados do cenário
-* `executar(cenario)` → resultados (coleção de métricas por ciclo)
-* `executar_varios(cenarios)` → comparativo entre cenários
+**Interface:**
+* `run(use_ballooning=True/False)` → `MetricsCollector`
+* `run_comparison()` → `(MetricsCollector_com_ballooning, MetricsCollector_sem_ballooning)`
 
-### 3.5 `metrics.py`
+### 3.5 `src/metrics.py`
 **Responsabilidade:** cálculo, acumulação e exportação de métricas quantitativas. Não altera o estado da simulação.
 
-**Interface proposta:**
-* `registrar_ciclo(ciclo: int, vms: list[VM], host_livre: float)`
-* `metricas_ciclo()` → dict
-* `metricas_globais()` → dict (médias, totais, taxas)
-* `exportar_csv(caminho)` / `exportar_relatorio_texto(caminho)`
+**Interface:**
+* `record_cycle(...)` — registra um ciclo (incluindo volumes de inflação, deflação e alocação do ciclo).
+* `summary()` → dicionário com a estrutura explícita:
+  * agregados de todos os ciclos (`total_demand_gb`, `total_demand_met_gb`, `total_demand_unmet_gb`, `weighted_service_rate`);
+  * bloco separado do último ciclo (`last_cycle`);
+  * pico (`peak_unmet_gb`);
+  * operações e volumes acumulados;
+  * estoque atual do balão ao final (`balloon_inflated_gb_end` via `last_cycle.total_reclaimed_gb`).
+* `latest()` → registro do último ciclo.
+* `to_dataframe_dict()` → dados organizados para geração de gráficos.
 
-### 3.6 `main.py`
-**Responsabilidade:** ponto de entrada por terminal (CLI). Argumentos: qual cenário executar, quantos ciclos, arquivo de saída. Imprime resumo no terminal e gera arquivos em `results/`.
+### 3.6 `src/main.py`
+**Responsabilidade:** ponto de entrada por terminal (CLI). Argumento `--scenario` (basic/dynamic/overload). Executa ambos os modos, imprime resumo no terminal e gera 3 gráficos na raiz de `results/`.
 
-**Interface proposta:** `python main.py --cenario scenarios/basic.json --saida results/`
+**Interface:** `python -m src.main --scenario <nome>`
+
+### 3.7 `run_experiments.py`
+**Responsabilidade:** executa os seis experimentos (3 cenários × 2 modos), salva dados brutos em CSV/JSON, gera `summary.json` comparativo por cenário e 5 gráficos por cenário em `results/plots/<cenario>/`.
+
+**Interface:** `python3 run_experiments.py`
 
 ---
 
-## 4. Estrutura de diretórios proposta
+## 4. Estrutura de diretórios
 
 ```
 ballooning-virt-sim/
-├── .gitignore              (mantido, não alterar)
-├── README.md               (visão geral do projeto)
+├── .gitignore
+├── README.md
 ├── docs/
-│   ├── architecture.md     (este documento)
-│   ├── memory_model.md     (modelo de memória, invariantes, fórmulas)
-│   └── algorithm.md        (pseudocódigo e regras)
-├── scenarios/              (definições de cenários — dados JSON, não código Python)
+│   ├── architecture.md
+│   ├── memory_model.md
+│   ├── algorithm.md
+│   └── analise_experimental.md
+├── scenarios/
 │   ├── README.md
-│   ├── basic.json          (cenário A: básico)
-│   ├── dynamic.json        (cenário B: dinâmico)
-│   └── overload.json       (cenário C: sobrecarga)
-├── tests/                  (testes unitários — código Python, etapa futura)
-│   └── README.md
-├── results/                (saídas da simulação: CSV, logs, relatórios)
-│   └── README.md
-└── src/ ou raiz/           (código Python da etapa de implementação)
-    ├── virtual_machine.py
-    ├── balloon_driver.py
-    ├── hypervisor.py
-    ├── simulator.py
-    ├── metrics.py
-    └── main.py
+│   ├── basic.json
+│   ├── dynamic.json
+│   └── overload.json
+├── src/
+│   ├── __init__.py
+│   ├── virtual_machine.py
+│   ├── balloon_driver.py
+│   ├── hypervisor.py
+│   ├── simulator.py
+│   ├── metrics.py
+│   └── main.py
+├── run_experiments.py
+├── tests/
+│   ├── __init__.py
+│   ├── test_basic.py          (48 testes unitários do simulador)
+│   └── test_experiments.py    (12 testes de integração dos experimentos/summary)
+└── results/
+    ├── README.md
+    ├── basic/                 (ballooning.csv/json, baseline.csv/json, summary.json)
+    ├── dynamic/               (idem)
+    ├── overload/              (idem)
+    └── plots/
+        ├── basic/01..05.png
+        ├── dynamic/01..05.png
+        └── overload/01..05.png
+    (gráficos na raiz gerados por src.main)
 ```
 
-> Nenhum arquivo `.py` será criado nesta etapa (conforme restrição). Os arquivos em `scenarios/` são **dados de configuração** (JSON), não código executável.
-
-### 4.1 Interfaces entre módulos (fluxo de dados)
-
-```
-main.py
-  └── carrega scenario JSON
-      └── simulator.iniciar(cenario)
-            └── para cada ciclo:
-                  hypervisor.executar_ciclo(demandas_do_ciclo)
-                        ├─ balloon_driver.inflar(vm, delta)   → altera VM.B, VM.L
-                        └─ balloon_driver.deflar(vm, delta)   → altera VM.B, VM.L
-                  metrics.registrar_ciclo(...)
-            └── resultados → results/ (CSV/texto)
-```
+> `scenarios/` contém apenas dados de configuração (JSON), não código executável. `tests/` já contém a suíte automatizada (60 testes no total) e é executada com `pytest`.
 
 ---
 
-## 5. Diagramas de sequência (Mermaid)
+## 5. Interfaces entre módulos (fluxo de dados)
 
-### 5.1 Um ciclo de ballooning
-
-```mermaid
-sequenceDiagram
-    participant SIM as simulator.py
-    participant HYP as hypervisor.py
-    participant BD as balloon_driver.py
-    participant VM as virtual_machine.py
-    participant MET as metrics.py
-
-    SIM->>HYP: executar_ciclo(demandas)
-    HYP->>HYP: identificar doadoras (S_i > 0)
-    HYP->>HYP: identificar necessitadas (Nec_i > 0)
-    loop enquanto houver déficit e superávit
-        HYP->>BD: inflar(doadora, delta)
-        BD->>VM: B -= delta; L += delta
-        VM-->>BD: estado atualizado
-        HYP->>HYP: redistribuir H para necessitada (B += delta; H -= delta)
-    end
-    HYP->>BD: deflar(vm, delta)  (quando apropriado)
-    BD->>VM: B += delta; L -= delta
-    HYP-->>SIM: ciclo concluído
-    SIM->>MET: registrar_ciclo(...)
-    MET-->>SIM: métricas do ciclo
+```
+run_experiments.py
+  └── para cada cenário e modo:
+        simulator.run(use_ballooning)
+          └── para cada ciclo:
+                hypervisor.redistribute()
+                  ├─ identificar doadoras (S_i > 0)
+                  ├─ identificar necessitadas (Nec_i > 0)
+                  ├─ Fase 1: usar H livre, inflar doadores para o restante
+                  ├─ Fase 2: alocar backing livre do host às necessitadas
+                  ├─ Fase 3: deflacionar balões próprios (quando apropriado)
+                  └─ retornar volumes e contagens do ciclo
+                metrics.record_cycle(ciclo, vms, H, reclaimed, ops, volumes_inflado/deflado/alocado)
+          └── retornar MetricsCollector
+        salvar CSV, JSON e summary.json
+        gerar gráficos em results/plots/<cenario>/
 ```
 
 ---
 
 ## 6. Restrições de arquitetura
 
-* Sem dependências externas (apenas biblioteca padrão do Python).
 * Sem acesso a `/dev/mem`, módulos de kernel ou privilégios de root.
-* Graus de liberdade para os dois integrantes: cada módulo pode ser implementado e testado independentemente com stubs dos demais.
+* Graus de liberdade: cada módulo pode ser implementado e testado independentemente.
+* Projeto de simulação didática: não implementa um driver real de kernel.
+* Sem interface gráfica nem aplicação web.
+* A soma do backing físico das VMs mais a reserva do host nunca excede a RAM física total.
 
 ---
-
-## 7. Ambiguidades a resolver antes da implementação
-
-1. **Critério de desempate entre múltiplas doadoras e múltiplas necessitadas:** o pseudocódigo (`docs/algorithm.md`) adota "maior superávit primeiro" e "maior déficit primeiro". Pode-se optar por alocação proporcional; a decisão afeta métricas mas não a corretude.
-2. **Unidade de granularidade:** GB com valores decimais é aceitável para simulação, mas páginas reais são em KB/GB inteiros. Definir se o simulador trabalha com frações de GB (contínuo) ou quantiza em páginas.
-3. **Mínimo de backing por VM:** o modelo adota `mínimo = 0`. Em sistemas reais, uma VM precisa de um mínimo para boot. Decidir se adicionar parâmetro `min_backing_i`.
-4. **Política de deflação:** quando exatamente desinflar (apenas quando a VM doadora volta a ter demanda, ou também reequilíbrio periódico quando `H > 0`?). Afeta o número de operações e métricas.

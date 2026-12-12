@@ -1,0 +1,4 @@
+cycle,host_free_gb,total_backed_gb,total_reclaimed_gb,total_demand_gb,total_demand_met_gb,total_unmet_gb,service_rate,inflation_ops,deflation_ops,allocation_ops,inflated_gb,deflated_gb,allocated_gb,VM1_backed_gb,VM1_inflated_gb,VM1_demand_gb,VM1_deficit_gb,VM2_backed_gb,VM2_inflated_gb,VM2_demand_gb,VM2_deficit_gb,VM3_backed_gb,VM3_inflated_gb,VM3_demand_gb,VM3_deficit_gb
+1,0.0,14.0,1.0,10.0,10.0,0.0,1.0,1,0,1,1.0,0.0,1.0,5.0,0.0,5.0,0.0,5.0,1.0,2.0,0.0,4.0,0.0,3.0,0.0
+2,0.0,14.0,1.0,10.0,10.0,0.0,1.0,0,0,0,0.0,0.0,0.0,5.0,0.0,5.0,0.0,5.0,1.0,2.0,0.0,4.0,0.0,3.0,0.0
+3,0.0,14.0,1.0,10.0,10.0,0.0,1.0,0,0,0,0.0,0.0,0.0,5.0,0.0,5.0,0.0,5.0,1.0,2.0,0.0,4.0,0.0,3.0,0.0
