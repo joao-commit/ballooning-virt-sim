@@ -196,7 +196,7 @@ def save_summary(data_w: Dict[str, Any], data_wo: Dict[str, Any], path: str) -> 
     )
     service_rate_delta_pp = (
         sw["weighted_service_rate"] - swo["weighted_service_rate"]
-    )
+    ) * 100.0
     inflation_ops_diff = sw["total_inflation_ops"] - swo["total_inflation_ops"]
     deflation_ops_diff = sw["total_deflation_ops"] - swo["total_deflation_ops"]
     allocation_ops_diff = sw["total_allocation_ops"] - swo["total_allocation_ops"]

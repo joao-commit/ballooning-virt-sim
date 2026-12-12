@@ -62,7 +62,7 @@
   },
   "difference_ballooning_minus_baseline": {
     "demand_unmet_reduction_gb": 3.0,
-    "service_rate_delta_pp": 0.09999999999999998,
+    "service_rate_delta_pp": 9.999999999999998,
     "inflation_ops_diff": 1,
     "deflation_ops_diff": 0,
     "allocation_ops_diff": 1,

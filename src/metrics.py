@@ -47,6 +47,7 @@ class MetricsCollector:
         inflated_gb: float = 0.0,
         deflated_gb: float = 0.0,
         allocated_gb: float = 0.0,
+        operations: Optional[List[str]] = None,
     ) -> None:
         """Registra as metricas de um ciclo.
 
@@ -62,6 +63,7 @@ class MetricsCollector:
             inflated_gb: Volume efetivamente inflado no ciclo (GB).
             deflated_gb: Volume efetivamente desinflado no ciclo (GB).
             allocated_gb: Volume de backing alocado do host no ciclo (GB).
+            operations: Descricao das operacoes executadas no ciclo.
         """
         total_backed = sum(v.backed_memory_gb for v in vms)
         total_demand = sum(v.current_demand_gb for v in vms)
@@ -97,6 +99,7 @@ class MetricsCollector:
             "inflated_gb": inflated_gb,
             "deflated_gb": deflated_gb,
             "allocated_gb": allocated_gb,
+            "operations": operations if operations is not None else [],
             "per_vm": per_vm,
         }
         self.cycle_records.append(record)

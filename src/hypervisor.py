@@ -199,7 +199,7 @@ class Hypervisor:
         """
         needy: List[Tuple[VirtualMachine, float]] = []
         for vm in self.vms:
-            deficit = vm.deficit_gb()
+            deficit = vm.attainable_deficit_gb()
             if deficit > 0:
                 needy.append((vm, deficit))
         needy.sort(key=lambda item: (-item[1], item[0].id))
@@ -243,7 +243,7 @@ class Hypervisor:
         for vm in self.vms:
             if vm.reclaimed_by_balloon_gb <= 0:
                 continue
-            if vm.current_demand_gb <= vm.backed_memory_gb:
+            if vm.attainable_deficit_gb() <= 0:
                 continue
             candidates.append(vm)
         return candidates
@@ -349,7 +349,7 @@ class Hypervisor:
                 break
             to_deflate = min(
                 vm.reclaimed_by_balloon_gb,           # L: so o que ja foi cedido
-                vm.current_demand_gb - vm.backed_memory_gb,  # D - B: necessario
+                vm.attainable_deficit_gb(),           # Nec_i: necessario ate o teto C
                 host_free,                            # H: fisica livre no host
                 vm.configured_memory_gb - vm.backed_memory_gb,  # espaco ate C
             )

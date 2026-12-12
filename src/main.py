@@ -144,7 +144,7 @@ def run_scenario(scenario_name: str) -> None:
 
     # ---- Cabecalho do cenario ----
     print_header(f"Cenario: {sim.name}")
-    print(f"Descricao: {sim.scenario.get('description', '-')}")
+    print(f"Descricao: {sim.scenario.get('descricao', '-')}")
     print(f"Ciclos: {sim.cycles}")
     print(f"Arquivo: {scenario_path}")
 
@@ -198,6 +198,7 @@ def run_scenario(scenario_name: str) -> None:
                 f"{rec['total_unmet_gb']:.2f}",
                 f"{rec['service_rate'] * 100:.1f}%",
                 str(rec["inflation_ops"]),
+                str(rec["deflation_ops"]),
                 str(rec["allocation_ops"]),
             ]
         )
@@ -213,6 +214,7 @@ def run_scenario(scenario_name: str) -> None:
                 "Nao Atendida (GB)",
                 "Taxa Atendimento",
                 "Inflacoes",
+                "Deflacoes",
                 "Alocacoes",
             ],
             cycle_rows,
@@ -223,12 +225,18 @@ def run_scenario(scenario_name: str) -> None:
     print_header("Operacoes Realizadas pelo Hipervisor (Com Memory Ballooning)")
     for rec in with_b.cycle_records:
         infl = rec["inflation_ops"]
+        defl = rec["deflation_ops"]
         aloc = rec["allocation_ops"]
-        if infl > 0 or aloc > 0:
-            print(
-                f"Ciclo {rec['cycle']}: {infl} inflacao(oes), "
+        ops = rec.get("operations", [])
+        if infl > 0 or defl > 0 or aloc > 0:
+            linha = (
+                f"Ciclo {rec['cycle']}: "
+                f"{infl} inflacao(oes), {defl} deflacao(oes), "
                 f"{aloc} alocacao(oes) de backing"
             )
+            print(linha)
+            for op in ops:
+                print(f"    {op}")
         else:
             print(f"Ciclo {rec['cycle']}: sem operacoes de ballooning")
 

@@ -45,19 +45,39 @@ class Simulator:
         with open(scenario_path, "r", encoding="utf-8") as f:
             self.scenario: Dict[str, Any] = json.load(f)
 
-        self.name: str = self.scenario.get("name", "cenario")
-        self.cycles: int = int(self.scenario.get("cycles", 1))
+        self.name: str = self.scenario.get("nome", "cenario")
+
+        # Numero de ciclos definido pela lista de ciclos do cenario oficial.
+        ciclos_raw: List[Dict[str, Any]] = self.scenario.get("ciclos", [])
+        self.cycles: int = len(ciclos_raw)
 
         host_cfg = self.scenario.get("host", {})
-        self.total_ram_gb: float = float(host_cfg["total_ram_gb"])
+        self.total_ram_gb: float = float(host_cfg["ram_total_gb"])
         self.host_reservation_gb: float = float(
-            host_cfg.get("host_reservation_gb", 0.0)
+            host_cfg.get("reserva_host_gb", 0.0)
         )
 
-        self.vm_configs: List[Dict[str, Any]] = self.scenario.get("vms", [])
-        self.demand_schedule: Dict[str, List[float]] = self.scenario.get(
-            "demand_schedule", {}
-        )
+        # VMs do cenario oficial: chaves configurada_gb / respaldada_inicial_gb /
+        # demanda_inicial_gb. Nao ha name nem min_memory_gb no JSON oficial;
+        # usamos o id como nome e minimo 0.0 (modelagem adota minimo 0).
+        self.vm_configs: List[Dict[str, Any]] = []
+        for cfg in self.scenario.get("vms_iniciais", []):
+            self.vm_configs.append(
+                {
+                    "id": cfg["id"],
+                    "name": cfg["id"],
+                    "configured_memory_gb": float(cfg["configurada_gb"]),
+                    "min_memory_gb": float(cfg.get("min_memory_gb", 0.0)),
+                    "initial_backed_gb": float(cfg["respaldada_inicial_gb"]),
+                }
+            )
+
+        # Cronograma de demanda por VM e ciclo, extraido da lista de ciclos.
+        self.demand_schedule: Dict[str, List[float]] = {}
+        for ciclo in ciclos_raw:
+            demandas = ciclo.get("demandas_gb", {})
+            for vid, valor in demandas.items():
+                self.demand_schedule.setdefault(vid, []).append(float(valor))
 
     def _build_vms(self) -> List[VirtualMachine]:
         """Construi a lista de VMs a partir da configuracao do cenario."""
@@ -147,6 +167,7 @@ class Simulator:
                 inflated_gb=result["inflated_total_gb"],
                 deflated_gb=result["deflated_total_gb"],
                 allocated_gb=result["allocated_total_gb"],
+                operations=result["operations"],
             )
 
         return metrics

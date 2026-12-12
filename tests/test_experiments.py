@@ -125,9 +125,10 @@ def test_delta_signs_follow_documented_convention(scenario, tmp_path):
     assert diff["demand_unmet_reduction_gb"] == pytest.approx(expected_reduction)
 
     # Variacao da taxa de atendimento: ballooning menos baseline.
+    # Expressa em pontos percentuais (fracao * 100).
     expected_rate_delta = (
         agg_w["weighted_service_rate"] - agg_wo["weighted_service_rate"]
-    )
+    ) * 100.0
     assert diff["service_rate_delta_pp"] == pytest.approx(expected_rate_delta)
 
     # Contagens e volumes: ballooning menos baseline.
