@@ -54,6 +54,9 @@ def run_experiment(scenario_name: str, use_ballooning: bool) -> Dict[str, Any]:
             "inflation_ops": rec["inflation_ops"],
             "deflation_ops": rec["deflation_ops"],
             "allocation_ops": rec["allocation_ops"],
+            "inflated_gb": rec["inflated_gb"],
+            "deflated_gb": rec["deflated_gb"],
+            "allocated_gb": rec["allocated_gb"],
             "per_vm": {},
         }
         for vm_id, data in rec["per_vm"].items():
@@ -102,6 +105,9 @@ def save_csv(data: Dict[str, Any], path: str) -> None:
             "inflation_ops",
             "deflation_ops",
             "allocation_ops",
+            "inflated_gb",
+            "deflated_gb",
+            "allocated_gb",
         ]
         # Adicionar colunas por VM
         vm_ids = sorted(data["cycle_records"][0]["per_vm"].keys())
@@ -125,6 +131,9 @@ def save_csv(data: Dict[str, Any], path: str) -> None:
                 rec["inflation_ops"],
                 rec["deflation_ops"],
                 rec["allocation_ops"],
+                rec["inflated_gb"],
+                rec["deflated_gb"],
+                rec["allocated_gb"],
             ]
             for vm_id in vm_ids:
                 vm = rec["per_vm"][vm_id]
@@ -141,48 +150,82 @@ def save_json(data: Dict[str, Any], path: str) -> None:
         json.dump(data, f, indent=2, ensure_ascii=False)
 
 
+def _mode_block(summary: Dict[str, Any]) -> Dict[str, Any]:
+    """Bloco de um modo (com ou sem ballooning) no summary comparativo."""
+    return {
+        "aggregate": {
+            "total_cycles": summary["total_cycles"],
+            "demand_total_gb": summary["total_demand_gb"],
+            "demand_met_gb": summary["total_demand_met_gb"],
+            "demand_unmet_gb": summary["total_demand_unmet_gb"],
+            "weighted_service_rate": summary["weighted_service_rate"],
+        },
+        "last_cycle": summary["last_cycle"],
+        "peak_unmet_gb": summary["peak_unmet_gb"],
+        "total_inflation_ops": summary["total_inflation_ops"],
+        "total_deflation_ops": summary["total_deflation_ops"],
+        "total_allocation_ops": summary["total_allocation_ops"],
+        "total_inflated_gb": summary["total_inflated_gb"],
+        "total_deflated_gb": summary["total_deflated_gb"],
+        "total_allocated_gb": summary["total_allocated_gb"],
+        # Estoque atualmente inflado no balao ao final (GB). Separado do
+        # volume historico recuperado (total_inflated_gb / total_deflated_gb).
+        "balloon_inflated_gb_end": summary["last_cycle"]["total_reclaimed_gb"],
+    }
+
+
 def save_summary(data_w: Dict[str, Any], data_wo: Dict[str, Any], path: str) -> None:
-    """Salva o summary comparativo por cenário."""
+    """Salva o summary comparativo por cenário.
+
+    Padronizacao dos deltas (secao difference_ballooning_minus_baseline):
+    a maioria das diferencas segue ballooning menos baseline. A excecao e
+    deliberada e tem nome proprio:
+    - demand_unmet_reduction_gb = baseline - ballooning (positivo indica
+      reducao da demanda nao atendida graças ao ballooning);
+    - service_rate_delta_pp = ballooning - baseline (variacao na taxa de
+      atendimento, em pontos percentuais).
+    Nenhuma metrica com sentido de subtracao diferente compartilha um nome
+    que sugira a mesma subtracao.
+    """
     sw = data_w["summary"]
     swo = data_wo["summary"]
 
-    # Diferença entre ballooning e baseline
-    diff_unmet = swo["final_total_unmet_gb"] - sw["final_total_unmet_gb"]
-    diff_rate = sw["final_service_rate"] - swo["final_service_rate"]
-    diff_inflations = sw["total_inflation_ops"] - swo["total_inflation_ops"]
-    diff_deflations = sw["total_deflation_ops"] - swo["total_deflation_ops"]
-    diff_allocations = sw["total_allocation_ops"] - swo["total_allocation_ops"]
+    # Sentido padronizado: ballooning menos baseline.
+    demand_unmet_reduction_gb = (
+        swo["total_demand_unmet_gb"] - sw["total_demand_unmet_gb"]
+    )
+    service_rate_delta_pp = (
+        sw["weighted_service_rate"] - swo["weighted_service_rate"]
+    )
+    inflation_ops_diff = sw["total_inflation_ops"] - swo["total_inflation_ops"]
+    deflation_ops_diff = sw["total_deflation_ops"] - swo["total_deflation_ops"]
+    allocation_ops_diff = sw["total_allocation_ops"] - swo["total_allocation_ops"]
+    total_inflated_gb_diff = sw["total_inflated_gb"] - swo["total_inflated_gb"]
+    total_deflated_gb_diff = sw["total_deflated_gb"] - swo["total_deflated_gb"]
+    total_allocated_gb_diff = sw["total_allocated_gb"] - swo["total_allocated_gb"]
 
     summary = {
         "scenario": data_w["scenario"],
         "host": data_w["host"],
-        "demand_total_gb": sw["total_demand_gb"] if "total_demand_gb" in sw else None,
-        "ballooning": {
-            "demand_total_gb": data_w["cycle_records"][-1]["total_demand_gb"],
-            "demand_met_gb": data_w["cycle_records"][-1]["total_demand_met_gb"],
-            "demand_unmet_gb": data_w["cycle_records"][-1]["total_unmet_gb"],
-            "service_rate": data_w["cycle_records"][-1]["service_rate"],
-            "final_host_free_gb": data_w["cycle_records"][-1]["host_free_gb"],
-            "total_inflation_ops": sw["total_inflation_ops"],
-            "total_deflation_ops": sw["total_deflation_ops"],
-            "total_allocation_ops": sw["total_allocation_ops"],
-        },
-        "baseline": {
-            "demand_total_gb": data_wo["cycle_records"][-1]["total_demand_gb"],
-            "demand_met_gb": data_wo["cycle_records"][-1]["total_demand_met_gb"],
-            "demand_unmet_gb": data_wo["cycle_records"][-1]["total_unmet_gb"],
-            "service_rate": data_wo["cycle_records"][-1]["service_rate"],
-            "final_host_free_gb": data_wo["cycle_records"][-1]["host_free_gb"],
-            "total_inflation_ops": swo["total_inflation_ops"],
-            "total_deflation_ops": swo["total_deflation_ops"],
-            "total_allocation_ops": swo["total_allocation_ops"],
-        },
+        # Demanda total agregada de todos os ciclos. Ambos os modos
+        # executam o mesmo cronograma de demanda, portanto o valor e o
+        # mesmo em ambos e nunca sai nulo.
+        "demand_total_gb": sw["total_demand_gb"],
+        "ballooning": _mode_block(sw),
+        "baseline": _mode_block(swo),
         "difference_ballooning_minus_baseline": {
-            "demand_unmet_gb_diff": diff_unmet,
-            "service_rate_diff": diff_rate,
-            "inflation_ops_diff": diff_inflations,
-            "deflation_ops_diff": diff_deflations,
-            "allocation_ops_diff": diff_allocations,
+            # Reducao da demanda nao atendida: baseline menos ballooning.
+            # Positivo significa que o ballooning reduziu a nao atendida.
+            "demand_unmet_reduction_gb": demand_unmet_reduction_gb,
+            # Variacao da taxa de atendimento: ballooning menos baseline.
+            "service_rate_delta_pp": service_rate_delta_pp,
+            # Demais diferencas: ballooning menos baseline.
+            "inflation_ops_diff": inflation_ops_diff,
+            "deflation_ops_diff": deflation_ops_diff,
+            "allocation_ops_diff": allocation_ops_diff,
+            "total_inflated_gb_diff": total_inflated_gb_diff,
+            "total_deflated_gb_diff": total_deflated_gb_diff,
+            "total_allocated_gb_diff": total_allocated_gb_diff,
         },
     }
 

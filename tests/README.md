@@ -1,11 +1,17 @@
 # Pasta `tests/`
 
-Destinada a testes unitários do simulador (código Python), a serem implementados na **etapa de implementação**, não nesta etapa de modelagem.
+Contém a **suíte automatizada de testes** do simulador, executada com `pytest`:
 
-Testes sugeridos:
-* Validação de invariantes do modelo de memória (`docs/memory_model.md`).
-* Pré e pós-condições de `inflar` e `deflar`.
-* Cálculo de métricas (`docs/memory_model.md`, seção 7).
-* Execução dos três cenários (`scenarios/`) com verificação dos resultados esperados.
+```bash
+source .venv/bin/activate
+python -m pytest tests/ -v
+```
 
-Nenhum arquivo `.py` deve ser colocado nesta pasta nesta etapa de modelagem.
+## Arquivos
+
+* `test_basic.py` — 48 testes unitários: criação e limites de VM, inflação/deflação do balão, impossibilidade de desinflar memória não cedida, alocação de backing pelo hipervisor, restrição física do host, invariante `B + L <= C`, comportamento dos três cenários nos dois modos e lógica de recuperação (memória livre primeiro, inflação apenas para o restante).
+* `test_experiments.py` — 12 testes de integração dos experimentos e do `summary.json`: `demand_total_gb` nunca nulo; agregados do summary correspondem às somas dos CSVs; sinais dos deltas seguem a convenção documentada (`demand_unmet_reduction_gb = baseline − ballooning`, `service_rate_delta_pp = ballooning − baseline`, demais diffs = `ballooning − baseline`); estoque atual do balão separado dos volumes acumulados.
+
+Total: 60 testes passando.
+
+---

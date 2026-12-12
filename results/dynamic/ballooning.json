@@ -69,6 +69,9 @@
       "inflation_ops": 0,
       "deflation_ops": 0,
       "allocation_ops": 0,
+      "inflated_gb": 0.0,
+      "deflated_gb": 0.0,
+      "allocated_gb": 0.0,
       "per_vm": {
         "vm-1": {
           "backed_gb": 3.0,
@@ -102,6 +105,9 @@
       "inflation_ops": 0,
       "deflation_ops": 0,
       "allocation_ops": 2,
+      "inflated_gb": 0.0,
+      "deflated_gb": 0.0,
+      "allocated_gb": 2.0,
       "per_vm": {
         "vm-1": {
           "backed_gb": 4.0,
@@ -135,6 +141,9 @@
       "inflation_ops": 0,
       "deflation_ops": 0,
       "allocation_ops": 1,
+      "inflated_gb": 0.0,
+      "deflated_gb": 0.0,
+      "allocated_gb": 1.0,
       "per_vm": {
         "vm-1": {
           "backed_gb": 4.0,
@@ -168,6 +177,9 @@
       "inflation_ops": 1,
       "deflation_ops": 0,
       "allocation_ops": 1,
+      "inflated_gb": 2.0,
+      "deflated_gb": 0.0,
+      "allocated_gb": 2.0,
       "per_vm": {
         "vm-1": {
           "backed_gb": 2.0,
@@ -201,6 +213,9 @@
       "inflation_ops": 1,
       "deflation_ops": 1,
       "allocation_ops": 0,
+      "inflated_gb": 1.0,
+      "deflated_gb": 1.0,
+      "allocated_gb": 0.0,
       "per_vm": {
         "vm-1": {
           "backed_gb": 3.0,
@@ -234,6 +249,9 @@
       "inflation_ops": 0,
       "deflation_ops": 0,
       "allocation_ops": 0,
+      "inflated_gb": 0.0,
+      "deflated_gb": 0.0,
+      "allocated_gb": 0.0,
       "per_vm": {
         "vm-1": {
           "backed_gb": 3.0,
@@ -258,14 +276,31 @@
   ],
   "summary": {
     "total_cycles": 6,
-    "final_host_free_gb": 0.0,
-    "final_total_reclaimed_gb": 2.0,
-    "final_service_rate": 1.0,
-    "final_total_unmet_gb": 0.0,
+    "total_demand_gb": 65.0,
+    "total_demand_met_gb": 65.0,
+    "total_demand_unmet_gb": 0.0,
+    "weighted_service_rate": 1.0,
+    "last_cycle": {
+      "cycle": 6,
+      "host_free_gb": 0.0,
+      "total_backed_gb": 14.0,
+      "total_reclaimed_gb": 2.0,
+      "total_demand_gb": 11.0,
+      "total_demand_met_gb": 11.0,
+      "total_unmet_gb": 0.0,
+      "service_rate": 1.0
+    },
     "peak_unmet_gb": 0.0,
     "total_inflation_ops": 2,
     "total_deflation_ops": 1,
     "total_allocation_ops": 4,
+    "total_inflated_gb": 3.0,
+    "total_deflated_gb": 1.0,
+    "total_allocated_gb": 5.0,
+    "final_host_free_gb": 0.0,
+    "final_total_reclaimed_gb": 2.0,
+    "final_service_rate": 1.0,
+    "final_total_unmet_gb": 0.0,
     "initial_service_rate": 1.0,
     "mode": "ballooning",
     "scenario": "dynamic"

@@ -5,32 +5,69 @@
     "host_reservation_gb": 2.0,
     "backing_max_gb": 14.0
   },
-  "demand_total_gb": null,
+  "demand_total_gb": 65.0,
   "ballooning": {
-    "demand_total_gb": 11.0,
-    "demand_met_gb": 11.0,
-    "demand_unmet_gb": 0.0,
-    "service_rate": 1.0,
-    "final_host_free_gb": 0.0,
+    "aggregate": {
+      "total_cycles": 6,
+      "demand_total_gb": 65.0,
+      "demand_met_gb": 65.0,
+      "demand_unmet_gb": 0.0,
+      "weighted_service_rate": 1.0
+    },
+    "last_cycle": {
+      "cycle": 6,
+      "host_free_gb": 0.0,
+      "total_backed_gb": 14.0,
+      "total_reclaimed_gb": 2.0,
+      "total_demand_gb": 11.0,
+      "total_demand_met_gb": 11.0,
+      "total_unmet_gb": 0.0,
+      "service_rate": 1.0
+    },
+    "peak_unmet_gb": 0.0,
     "total_inflation_ops": 2,
     "total_deflation_ops": 1,
-    "total_allocation_ops": 4
+    "total_allocation_ops": 4,
+    "total_inflated_gb": 3.0,
+    "total_deflated_gb": 1.0,
+    "total_allocated_gb": 5.0,
+    "balloon_inflated_gb_end": 2.0
   },
   "baseline": {
-    "demand_total_gb": 11.0,
-    "demand_met_gb": 10.0,
-    "demand_unmet_gb": 1.0,
-    "service_rate": 0.9090909090909091,
-    "final_host_free_gb": 3.0,
+    "aggregate": {
+      "total_cycles": 6,
+      "demand_total_gb": 65.0,
+      "demand_met_gb": 58.0,
+      "demand_unmet_gb": 7.0,
+      "weighted_service_rate": 0.8923076923076924
+    },
+    "last_cycle": {
+      "cycle": 6,
+      "host_free_gb": 3.0,
+      "total_backed_gb": 11.0,
+      "total_reclaimed_gb": 0.0,
+      "total_demand_gb": 11.0,
+      "total_demand_met_gb": 10.0,
+      "total_unmet_gb": 1.0,
+      "service_rate": 0.9090909090909091
+    },
+    "peak_unmet_gb": 3.0,
     "total_inflation_ops": 0,
     "total_deflation_ops": 0,
-    "total_allocation_ops": 0
+    "total_allocation_ops": 0,
+    "total_inflated_gb": 0.0,
+    "total_deflated_gb": 0.0,
+    "total_allocated_gb": 0.0,
+    "balloon_inflated_gb_end": 0.0
   },
   "difference_ballooning_minus_baseline": {
-    "demand_unmet_gb_diff": 1.0,
-    "service_rate_diff": 0.09090909090909094,
+    "demand_unmet_reduction_gb": 7.0,
+    "service_rate_delta_pp": 0.10769230769230764,
     "inflation_ops_diff": 2,
     "deflation_ops_diff": 1,
-    "allocation_ops_diff": 4
+    "allocation_ops_diff": 4,
+    "total_inflated_gb_diff": 3.0,
+    "total_deflated_gb_diff": 1.0,
+    "total_allocated_gb_diff": 5.0
   }
 }

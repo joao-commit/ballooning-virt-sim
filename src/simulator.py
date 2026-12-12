@@ -131,7 +131,8 @@ class Simulator:
             # 4. Operacoes de ballooning ja foram executadas pelo hipervisor.
 
             # 5. Registrar o estado de todas as VMs.
-            # 6. Registrar as metricas do ciclo.
+            # 6. Registrar as metricas do ciclo, incluindo os volumes
+            #    (GB) de inflacao, deflacao e alocacao do ciclo.
             host_free = hv.host_free_memory_gb()
             total_reclaimed = sum(v.reclaimed_by_balloon_gb for v in vms)
 
@@ -143,6 +144,9 @@ class Simulator:
                 inflation_ops=result["inflation_ops"],
                 deflation_ops=result["deflation_ops"],
                 allocation_ops=result["allocation_ops"],
+                inflated_gb=result["inflated_total_gb"],
+                deflated_gb=result["deflated_total_gb"],
+                allocated_gb=result["allocated_total_gb"],
             )
 
         return metrics
