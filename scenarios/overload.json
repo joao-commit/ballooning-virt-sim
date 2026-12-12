@@ -7,14 +7,34 @@
     "backing_max_gb": 14
   },
   "vms_iniciais": [
-    { "id": "VM1", "configurada_gb": 6, "respaldada_inicial_gb": 4, "demanda_inicial_gb": 6 },
-    { "id": "VM2", "configurada_gb": 6, "respaldada_inicial_gb": 6, "demanda_inicial_gb": 6 },
-    { "id": "VM3", "configurada_gb": 4, "respaldada_inicial_gb": 4, "demanda_inicial_gb": 6 }
+    { "id": "VM1", "configurada_gb": 6, "respaldada_inicial_gb": 4, "demanda_inicial_gb": 6, "min_memory_gb": 2 },
+    { "id": "VM2", "configurada_gb": 6, "respaldada_inicial_gb": 6, "demanda_inicial_gb": 6, "min_memory_gb": 2 },
+    { "id": "VM3", "configurada_gb": 4, "respaldada_inicial_gb": 4, "demanda_inicial_gb": 6, "min_memory_gb": 2 }
   ],
   "ciclos": [
     {
       "ciclo": 1,
       "descricao": "Todas as VMs demandam no maximo de sua configuracao. Soma das demandas = 18 GB > BACKING_MAX = 14 GB. Nao ha memoria fisica livre (H=0) e nao ha superavit recuperavel (todas estao com B <= D ou B = D).",
+      "demandas_gb": { "VM1": 6, "VM2": 6, "VM3": 6 }
+    },
+    {
+      "ciclo": 2,
+      "descricao": "Demandas mantidas: 18 GB totais > 14 GB de backing. Soma fisica esgotada.",
+      "demandas_gb": { "VM1": 6, "VM2": 6, "VM3": 6 }
+    },
+    {
+      "ciclo": 3,
+      "descricao": "Demandas mantidas: 18 GB totais > 14 GB de backing. Soma fisica esgotada.",
+      "demandas_gb": { "VM1": 6, "VM2": 6, "VM3": 6 }
+    },
+    {
+      "ciclo": 4,
+      "descricao": "Demandas mantidas: 18 GB totais > 14 GB de backing. Soma fisica esgotada.",
+      "demandas_gb": { "VM1": 6, "VM2": 6, "VM3": 6 }
+    },
+    {
+      "ciclo": 5,
+      "descricao": "Demandas mantidas: 18 GB totais > 14 GB de backing. Soma fisica esgotada.",
       "demandas_gb": { "VM1": 6, "VM2": 6, "VM3": 6 }
     }
   ],
