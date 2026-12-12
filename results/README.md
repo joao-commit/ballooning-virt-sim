@@ -55,8 +55,19 @@ Ver `docs/algorithm.md` (seção 6). O resumo distingue:
 * operações e volumes acumulados;
 * estoque atualmente inflado ao final (`balloon_inflated_gb_end`), separado do volume histórico acumulado.
 
-**Atenção:** percentuais de atendimento podem referir-se ao **último ciclo** (`last_cycle.service_rate`) ou ao **experimento inteiro** (`aggregate.weighted_service_rate`). Eles nem sempre coincidem. Exemplo: no cenário `dynamic` sem ballooning, a taxa do último ciclo é 90,91%, mas a taxa ponderada dos 6 ciclos é 89,23%.
+**Atenção:** percentuais de atendimento podem referir-se ao **último ciclo** (`last_cycle.service_rate`) ou ao **experimento inteiro** (`aggregate.weighted_service_rate`). Eles nem sempre coincidem.
 
-Os gráficos antigos na raiz de `results/` são gerados pela execução direta de `src.main` e mantidos para compatibilidade.
+Os gráficos na raiz de `results/` são gerados pela execução direta de `src.main` (um por cenário) e usam o nome do cenário como prefixo (ex.: `Cenario A - Basico_*.png`).
+
+Valores efetivamente obtidos nos seis experimentos:
+
+| Cenário | Modo | Ciclos | Demanda total | Atendida | Não atendida | Taxa ponderada | Último ciclo (taxa) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| basic | ballooning | 3 | 30 GB | 30 GB | 0 GB | 100% | 100% |
+| basic | baseline | 3 | 30 GB | 27 GB | 3 GB | 90% | 90% |
+| dynamic | ballooning | 3 | 32 GB | 32 GB | 0 GB | 100% | 100% |
+| dynamic | baseline | 3 | 32 GB | 29 GB | 3 GB | 90,625% | 90% |
+| overload | ballooning | 5 | 90 GB | 70 GB | 20 GB | 77,78% | 77,78% |
+| overload | baseline | 5 | 90 GB | 70 GB | 20 GB | 77,78% | 77,78% |
 
 ---

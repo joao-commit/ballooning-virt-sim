@@ -105,21 +105,21 @@ O `summary.json` apresenta **duas** formas de taxa de atendimento e elas não s�
 * **`last_cycle.service_rate`** — taxa apenas do último ciclo.
 
 Exemplo concreto (cenário `dynamic`, sem ballooning):
-* taxa ponderada dos 6 ciclos: **89,23%** (58/65 GB);
-* taxa do **último ciclo** (ciclo 6): **90,91%** (10/11 GB).
+* taxa ponderada dos 3 ciclos: **90,625%** (29/32 GB);
+* taxa do **último ciclo** (ciclo 3): **90%** (9/10 GB).
 
 Ao ler o summary ou os gráficos, verifique se o número diz respeito ao último ciclo ou ao agregado de todos os ciclos.
 
 ## Resultados dos experimentos (dados gerados)
 
-| Cenário | Modo | Demanda total | Atendida | Não atendida | Taxa ponderada | Último ciclo (taxa) |
-|---|---|---:|---:|---:|---:|---:|
-| basic (3 ciclos, 10 GB/ciclo) | ballooning | 30 GB | 30 GB | 0 GB | 100% | 100% |
-| basic | baseline | 30 GB | 27 GB | 3 GB | 90% | 90% |
-| dynamic (6 ciclos, 65 GB) | ballooning | 65 GB | 65 GB | 0 GB | 100% | 100% |
-| dynamic | baseline | 65 GB | 58 GB | 7 GB | 89,23% | 90,91% |
-| overload (5 ciclos, 90 GB) | ballooning | 90 GB | 70 GB | 20 GB | 77,78% | 77,78% |
-| overload | baseline | 90 GB | 70 GB | 20 GB | 77,78% | 77,78% |
+| Cenário | Modo | Ciclos | Demanda total | Atendida | Não atendida | Taxa ponderada | Último ciclo (taxa) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| basic | ballooning | 3 | 30 GB | 30 GB | 0 GB | 100% | 100% |
+| basic | baseline | 3 | 30 GB | 27 GB | 3 GB | 90% | 90% |
+| dynamic | ballooning | 3 | 32 GB | 32 GB | 0 GB | 100% | 100% |
+| dynamic | baseline | 3 | 32 GB | 29 GB | 3 GB | 90,625% | 90% |
+| overload | ballooning | 5 | 90 GB | 70 GB | 20 GB | 77,78% | 77,78% |
+| overload | baseline | 5 | 90 GB | 70 GB | 20 GB | 77,78% | 77,78% |
 
 No overload, por ciclo são 18 GB demandados e 4 GB não atendidos (idem em ambos os modos, pois o balonamento não cria memória física).
 
