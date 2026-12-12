@@ -152,64 +152,63 @@ Desinflar balões de VMs que:
 * voltaram a ter demanda não atendida (`D_i > B_i`);
 * e há memória física livre no host (`H > 0`).
 
-O volume é `min(L_i, D_i - B_i, H, C_i - B_i)`. Cada desinflação bem-sucedida conta como 1 operação de deflação e subtrai do estoque `L_i`, adicionando o volume a `deflated_gb`.
+O volume é `min(L_i, Nec_i, H, C_i - B_i)`. Cada desinflação bem-sucedida conta como 1 operação de deflação e subtrai do estoque `L_i`, adicionando o volume a `deflated_gb`.
 
-<<<<<<< HEAD
-    # Etapa 3: identificar VMs doadoras e necessitadas
-    doadoras    = [vm para vm em vms se vm.B > vm.D]           # S_i > 0
-    necessitadas = [vm para vm em vms se deficit_atendivel(vm) > 0]  # Nec_i > 0
+O pseudocódigo completo da redistribuição, refletindo a implementação em `src/hypervisor.py`:
 
-    # Etapa 4/5: usar memoria livre do host primeiro (alocacao direta, sem balao)
-    ordenar necessitadas por deficit_atendivel decrescente
-    para cada vm em necessitadas:
-        # Limite: a VM nao pode exceder B + L <= C. O espaco real para receber
-        # backing e C - B - L (quando L > 0, parte do configurado ja esta ocupada pelo balao).
-        espaco_real = vm.C - vm.B - vm.L
-        delta = min(deficit_atendivel(vm), vm.C - vm.B, espaco_real, H)
+```
+# Etapa 3: identificar VMs doadoras e necessitadas
+doadoras    = [vm para vm em vms se vm.B > vm.D]           # S_i > 0
+necessitadas = [vm para vm em vms se deficit_atendivel(vm) > 0]  # Nec_i > 0
+
+# Etapa 4/5: usar memoria livre do host primeiro (alocacao direta, sem balao)
+ordenar necessitadas por deficit_atendivel decrescente
+para cada vm em necessitadas:
+    # Espaco real para receber backing: C - B - L (desconta o balao)
+    espaco_real = vm.C - vm.B - vm.L
+    delta = min(deficit_atendivel(vm), vm.C - vm.B, espaco_real, H)
+    se delta > 0:
+        vm.B <- vm.B + delta
+        H    <- H - delta
+
+# Etapa 5 (continuacao): enquanto houver necessitadas com deficit
+#                       atendivel e doadoras com superavit recuperavel
+enquanto existir vm em necessitadas com deficit_atendivel(vm) > 0
+       e existir d em doadoras com d.B > d.D:
+
+    # Escolher doadora com maior superavit recuperavel
+    d = doadora com maximo (d.B - d.D)
+
+    # Escolher necessitada com maior deficit atendivel
+    v = necessitada com maximo deficit_atendivel(v)
+
+    delta_doador  = d.B - d.D                                 # max recuperavel sem prejudicar d
+    delta_necess  = deficit_atendivel(v)                      # o que v pode receber (ate o teto C)
+    delta = min(delta_doador, delta_necess)
+
+    se delta <= 0: interromper laco
+
+    # Solicitar inflacao do balao na VM doadora (recuperacao de memoria fisica)
+    inflar(d, delta)                                          # H aumenta em delta
+
+    # Disponibilizar o backing recuperado para a VM necessitada.
+    # Limite: a VM nao pode exceder B + L <= C (espaco real = C - B - L).
+    espaco_real = v.C - v.B - v.L
+    alocar = min(delta, H, delta_necess, espaco_real)
+    se alocar > 0:
+        v.B <- v.B + alocar
+        H   <- H - alocar
+
+# Etapa 6: deflacao quando apropriado
+# Politica: devolver memoria fisica a VMs com balao inflado e deficit atendivel (Nec_i > 0)
+para cada vm em vms com vm.L > 0:
+    se deficit_atendivel(vm) > 0 e H > 0:
+        delta = min(vm.L, deficit_atendivel(vm), H, vm.C - vm.B)
         se delta > 0:
-            vm.B <- vm.B + delta
-            H    <- H - delta
+            deflar(vm, delta)
 
-    # Etapa 5 (continuacao): enquanto houver necessitadas com deficit
-    #                       atendivel e doadoras com superavit recuperavel
-    enquanto existir vm em necessitadas com deficit_atendivel(vm) > 0
-           e existir d em doadoras com d.B > d.D:
-
-        # Escolher doadora com maior superavit recuperavel
-        d = doadora com maximo (d.B - d.D)
-
-        # Escolher necessitada com maior deficit atendivel
-        v = necessitada com maximo deficit_atendivel(v)
-
-        delta_doador  = d.B - d.D                                 # max recuperavel sem prejudicar d
-        delta_necess  = deficit_atendivel(v)                      # o que v pode receber (ate o teto C)
-        delta = min(delta_doador, delta_necess)
-
-        se delta <= 0: interromper laco
-
-        # Solicitar inflacao do balao na VM doadora (recuperacao de memoria fisica)
-        inflar(d, delta)                                          # H aumenta em delta
-
-        # Disponibilizar o backing recuperado para a VM necessitada.
-        # Limite: a VM nao pode exceder B + L <= C (espaco real = C - B - L).
-        espaco_real = v.C - v.B - v.L
-        alocar = min(delta, H, delta_necess, espaco_real)
-        se alocar > 0:
-            v.B <- v.B + alocar
-            H   <- H - alocar
-
-    # Etapa 6: deflacao quando apropriado
-    # Politica adotada: devolver memoria fisica a VMs que tem balao inflado
-    #                  e que voltam a ter deficit atendivel (Nec_i > 0),
-    #                  limitado pela memoria fisica disponivel.
-    para cada vm em vms com vm.L > 0:
-        se deficit_atendivel(vm) > 0 e H > 0:
-            delta = min(vm.L, deficit_atendivel(vm), H, vm.C - vm.B)
-            se delta > 0:
-                deflar(vm, delta)
-
-    # Etapa 7: registrar metricas do ciclo
-    registrar_metricas(ciclo_atual, vms, H)
+# Etapa 7: registrar metricas do ciclo
+registrar_metricas(ciclo_atual, vms, H)
 ```
 
 ### 2.1 Tratamento de múltiplas doadoras e múltiplas necessitadas
@@ -221,9 +220,8 @@ O laço principal (Etapa 5) é guloso e iterado:
 * **Término:** o laço termina quando não há mais necessitadas com `Nec_i > 0` **ou** não há mais doadoras com `B > D`. Neste ponto, qualquer `NA_i` remanescente é não atendível por limitação física (não há superávit nem `H`).
 
 > Ordem de prioridade adotada: maior superávit / maior déficit primeiro. Alternativa válida: alocação proporcional. A escolha deve ser fixada antes da implementação e documentada como parâmetro de política.
-=======
+
 O algoritmo é **determinístico**: doadoras e necessitadas são ordenadas (maior superávit/déficit primeiro; empates desempatados pelo id da VM), de modo que o mesmo cenário produz sempre o mesmo resultado.
->>>>>>> feature/experimentos
 
 ---
 
@@ -260,12 +258,11 @@ Verificações: soma(B)=14 = BACKING_MAX ✓; B_i <= C_i ✓; B_i+L_i <= C_i ✓
 * Demanda não atendida total: 0 GB.
 * Taxa de atendimento: (5+2+3)/(5+2+3) = 100%.
 
-<<<<<<< HEAD
 ---
 
-### 3.1 Rastreamento numérico completo — Cenario B (dinamico)
+### 3.1 Rastreamento numérico completo — Cenário `dynamic` (3 ciclos oficiais)
 
-**Parametros do host:** `RAM_TOTAL = 16`, `RESERVA_HOST = 2`, `BACKING_MAX = 14`.
+**Parâmetros do host:** `RAM_TOTAL = 16`, `RESERVA_HOST = 2`, `BACKING_MAX = 14`.
 
 **Estado inicial (ciclo 0):**
 
@@ -294,7 +291,7 @@ H = 0
 Verificacoes: soma(B)=14=BACKING_MAX ✓; B_i<=C_i ✓; B_i+L_i<=C_i ✓ (5+0<=6, 5+1<=6, 4+0<=4)
 NA total = 0
 ```
-Operacoes: 1 inflacao (VM2, 1 GB); 0 deflacoes. Memoria recuperada: 1 GB.
+Operações: 1 inflação (VM2, 1 GB); 0 deflações. Memória recuperada: 1 GB.
 
 **Ciclo 2 (demandas: VM1=3, VM2=6, VM3=3):**
 
@@ -302,8 +299,7 @@ Operacoes: 1 inflacao (VM2, 1 GB); 0 deflacoes. Memoria recuperada: 1 GB.
 |---|---|---|---|---|---|
 | Início | (5,0;3) | (5,1;6) | (4,0;3) | 0 | VM1 S=2 (doadora); VM2 NA=1, Nec=1, B2+L2=6=C; VM3 S=1 (doadora) |
 | inflar(VM1,1) | (4,1;3) | (5,1;6) | (4,0;3) | 1 | VM1 doa 1 GB (S1=5-3=2 >= 1; B1=4 >= D1=3 ✓) |
-| alocar p/ VM2 | (4,1;3) | (5,1;6) | (4,0;3) | 1 | Bloqueada: espaco_real = C2-B2-L2 = 6-5-1 = 0 (VM2 no limite B+L=C) |
-| deflar(VM2,1) | (4,1;3) | (6,0;6) | (4,0;3) | 0 | VM2 desinfla 1 GB, limitado por H=1 (D2=6 > B2=5 ✓) |
+| deflar(VM2,1) | (4,1;3) | (6,0;6) | (4,0;3) | 0 | VM2 desinfla 1 GB, limitado por H=1 (Nec2=1 > 0) |
 
 **Resultado do ciclo 2:**
 ```
@@ -314,13 +310,13 @@ H = 0
 Verificacoes: soma(B)=14=BACKING_MAX ✓; B_i<=C_i ✓; B_i+L_i<=C_i ✓ (4+1<=6, 6+0<=6, 4+0<=4)
 NA total = 0
 ```
-Operacoes: 1 inflacao (VM1, 1 GB); 1 deflacao (VM2, 1 GB, limitada por H=1). A deflacao do balao da propria VM doadora (VM2) atende sua demanda elevada.
+Operações: 1 inflação (VM1, 1 GB); 1 deflação (VM2, 1 GB, limitada por H=1). A deflação do balão da própria VM2 atende sua demanda elevada.
 
 **Ciclo 3 (demandas: VM1=5, VM2=2, VM3=3):**
 
 | Etapa | VM1 (B,L;D) | VM2 (B,L;D) | VM3 (B,L;D) | H | Observação |
 |---|---|---|---|---|---|
-| Início | (4,1;5) | (6,0;2) | (4,0;3) | 0 | VM1 NA=1, Nec=1 (ja tem L=1); VM2 S=4 (doadora); VM3 S=1 (doadora) |
+| Início | (4,1;5) | (6,0;2) | (4,0;3) | 0 | VM1 NA=1, Nec=1 (já tem L=1); VM2 S=4 (doadora); VM3 S=1 (doadora) |
 | inflar(VM2,1) | (4,1;5) | (5,1;2) | (4,0;3) | 1 | VM2 doa 1 GB (S2=6-2=4 >= 1; B2=5 >= D2=2 ✓) |
 | alocar p/ VM1 | (5,1;5) | (5,1;2) | (4,0;3) | 0 | espaco_real = C1-B1-L1 = 6-4-1 = 1; alocar = min(1,1,1,1) = 1 |
 
@@ -333,20 +329,20 @@ H = 0
 Verificacoes: soma(B)=14=BACKING_MAX ✓; B_i<=C_i ✓; B_i+L_i<=C_i ✓ (5+1<=6, 5+1<=6, 4+0<=4)
 NA total = 0
 ```
-Operacoes: 1 inflacao (VM2, 1 GB); 0 deflacoes. Rebalanceamento: VM2 doa, VM1 recebe diretamente; o balao permanece em VM1 e um novo balao e criado em VM2.
+Operações: 1 inflação (VM2, 1 GB); 0 deflações. Rebalanceamento: VM2 doa, VM1 recebe diretamente; o balão permanece em VM1 e um novo balão é criado em VM2.
 
-**Resumo do cenario dinamico:**
+**Resumo do cenário dinâmico:**
 
-| Metrica | Valor |
+| Métrica | Valor |
 |---|---|
-| Total de inflacoes | 3 |
-| Total de deflacoes | 1 |
-| Memoria recuperada total pelo balao | 3 GB |
+| Total de inflações | 3 |
+| Total de deflações | 1 |
+| Memória recuperada total pelo balão | 3 GB |
 | Host livre final (H) | 0 GB |
-| Demanda nao atendida total | 0 GB |
+| Demanda não atendida total | 0 GB |
 | Taxa de atendimento geral | 100% |
 
-Todas as operacoes preservam as invariantes do modelo em todos os ciclos.
+Todas as operações preservam as invariantes do modelo em todos os ciclos.
 
 ---
 
@@ -355,38 +351,6 @@ Todas as operacoes preservam as invariantes do modelo em todos os ciclos.
 Uma simulação encerra quando:
 * todos os ciclos do cenário foram executados, **ou**
 * em um ciclo completo não ocorre nenhuma alteração de estado (`B`, `L`, `H` inalterados) e não há demanda não atendida passível de correção.
-=======
-Nos ciclos 2 e 3 do cenário `basic` as demandas não mudam, não há déficit, não há doadoras necessárias e não ocorrem operações.
->>>>>>> feature/experimentos
-
----
-
-## 4. Rastreamento exemplificado — Cenário `dynamic`
-
-O cenário `dynamic` tem 6 ciclos e demanda flutuante. Resumo por ciclo (modo **com ballooning**):
-
-| Ciclo | Demanda total | Atendida | Não atendida | Taxa | Inflação (ops/GB) | Deflação (ops/GB) | Alocação (ops/GB) | Estoque balão final |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 9 | 9 | 0 | 100% | 0 / 0 | 0 / 0 | 0 / 0 | 0 |
-| 2 | 12 | 12 | 0 | 100% | 0 / 0 | 0 / 0 | 2 / 2 | 0 |
-| 3 | 12 | 12 | 0 | 100% | 0 / 0 | 0 / 0 | 1 / 1 | 0 |
-| 4 | 12 | 12 | 0 | 100% | 1 / 2 | 0 / 0 | 1 / 2 | 2 |
-| 5 | 9 | 9 | 0 | 100% | 1 / 1 | 1 / 1 | 0 / 0 | 2 |
-| 6 | 11 | 11 | 0 | 100% | 0 / 0 | 0 / 0 | 0 / 0 | 2 |
-| **Total** | **65** | **65** | **0** | **100%** | **2 / 3** | **1 / 1** | **4 / 5** | **2** |
-
-* Ciclos 1–3: somente alocações da memória livre do host (H > 0), nenhuma inflação.
-* Ciclo 4: vm-2 demanda 8 GB (acima do backing de 5 GB); infla-se vm-1 (2 GB) e aloca-se para vm-2. Estoque sobe para 2 GB.
-* Ciclo 5: vm-2 demanda cai para 4 GB; desinfla-se 1 GB do próprio balão de vm-2 (volta para o backing dela) e infla-se 1 GB de vm-1. Estoque permanece 2 GB.
-* Ciclo 6: sem operações.
-
-Baseline (sem ballooning): nenhuma operação em nenhum ciclo; demanda não atendida total de 7 GB ao longo dos 6 ciclos (pico de 3 GB no ciclo 4), taxa ponderada de 89,23%. A taxa do **último ciclo** do baseline é 90,91% — não confunda com a taxa ponderada do experimento inteiro.
-
----
-
-## 5. Regras de parada e encerramento
-
-Uma simulação encerra quando todos os ciclos do cenário foram executados.
 
 ---
 

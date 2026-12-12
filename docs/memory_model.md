@@ -29,15 +29,9 @@ Cada VM `i` é modelada pelos seguintes atributos de estado:
 |---|---|---|---|
 | Identificador | `id` | string | `vm-1`, `vm-2`, `vm-3` |
 | Memória configurada | `C_i` | GB (constante) | Teto da VM; não muda durante a execução |
-<<<<<<< HEAD
 | Memória respaldada | `B_i` | GB | Páginas físicas do host alocadas à VM. Representa a memória física que o host disponibiliza à VM; não é a memória livre das aplicações do guest. |
 | Demanda das aplicações | `D_i` | GB | Memória que as aplicações dentro do guest solicitam no ciclo atual. Aproximação didática: trata-se de um valor agregado (em GB) que representa o quanto as aplicações gostariam de ter respaldado; o guest é modelado como um único consumidor de memória. |
-| Tamanho do balão | `L_i` | GB | Memória alocada pelo driver de balão dentro do guest; indisponível para aplicações e sem backing físico após recuperação. |
-=======
-| Memória respaldada | `B_i` | GB | Páginas físicas do host alocadas à VM |
-| Demanda das aplicações | `D_i` | GB | Memória que as aplicações dentro do guest solicitam no ciclo atual |
 | Tamanho do balão (estoque atual) | `L_i` | GB | Memória alocada pelo driver de balão dentro do guest; indisponível para aplicações e sem backing físico após recuperação. **Este é o estoque atual ao final do ciclo, não o volume acumulado histórico.** |
->>>>>>> feature/experimentos
 
 Variável global do host:
 

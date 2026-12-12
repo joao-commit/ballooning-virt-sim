@@ -66,7 +66,7 @@ Valores efetivamente obtidos nos seis experimentos:
 | basic | ballooning | 3 | 30 GB | 30 GB | 0 GB | 100% | 100% |
 | basic | baseline | 3 | 30 GB | 27 GB | 3 GB | 90% | 90% |
 | dynamic | ballooning | 3 | 32 GB | 32 GB | 0 GB | 100% | 100% |
-| dynamic | baseline | 3 | 32 GB | 29 GB | 3 GB | 90,625% | 90% |
+| dynamic | baseline | 3 | 32 GB | 30 GB | 2 GB | 93,75% | 90% |
 | overload | ballooning | 5 | 90 GB | 70 GB | 20 GB | 77,78% | 77,78% |
 | overload | baseline | 5 | 90 GB | 70 GB | 20 GB | 77,78% | 77,78% |
 

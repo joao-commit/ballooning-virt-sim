@@ -107,28 +107,28 @@ O cenário tem **3 ciclos** com demanda variando por VM (total acumulado 32 GB).
 
 | Ciclo | Demanda total | Não atendida (balooning) | Não atendida (baseline) | Operações balooning | Estoque balão final |
 |---|---:|---:|---:|---:|---:|
-| 1 | 10 GB | 0 GB | 0 GB | 1 inflação (1 GB, VM2), 1 alocação (1 GB, VM1) | 1 GB |
-| 2 | 12 GB | 0 GB | 2 GB | 1 inflação (1 GB, VM1) | 1 GB |
+| 1 | 10 GB | 0 GB | 1 GB | 1 inflação (1 GB, VM2), 1 alocação (1 GB, VM1) | 1 GB |
+| 2 | 12 GB | 0 GB | 0 GB | 1 inflação (1 GB, VM1), 1 deflação (1 GB, VM2) | 1 GB |
 | 3 | 10 GB | 0 GB | 1 GB | 1 inflação (1 GB, VM2), 1 alocação (1 GB, VM1) | 2 GB |
-| **Total** | **32 GB** | **0 GB** | **3 GB** | **3 inf (3 GB), 1 defl (1 GB), 2 aloc (2 GB)** | **2 GB** |
+| **Total** | **32 GB** | **0 GB** | **2 GB** | **3 inf (3 GB), 1 defl (1 GB), 2 aloc (2 GB)** | **2 GB** |
 
 Detalhe dos ciclos com ballooning:
 * **Ciclo 1:** demanda 10 GB, `H = 0`. VM1 necessita de 1 GB; VM2 doadora (superávit 4 GB). Infla-se VM2 em 1 GB (backing 6→5 GB, balão 0→1 GB) e aloca-se 1 GB para VM1 (backing 4→5 GB). Estoque do balão: 1 GB.
 * **Ciclo 2:** demanda sobe para 12 GB (VM1=3, VM2=6, VM3=3). `H = 0`. VM1 doa 1 GB (backing 5→4 GB, balão 1→2 GB), recuperando memória ao host, que permite desinflar VM2... (rebalanceamento conforme demanda oscila). Sem alocação direta porque `H` só volta a ser positivo após inflação.
 * **Ciclo 3:** VM1 volta a necessitar (5 GB); VM2 doa 1 GB, alocado diretamente para VM1 (backing 4→5 GB). Estoque do balão sobe para 2 GB (VM1 mantém 1 GB do ciclo 2, VM2 cria 1 GB novo).
 
-No **baseline** (sem ballooning), o backing permanece fixo nos valores iniciais (VM1=4, VM2=6, VM3=4 GB, total 14 GB, `H = 0`). A não atendida aparece nos ciclos 2 (2 GB) e 3 (1 GB), totalizando 3 GB não atendidos.
+No **baseline** (sem ballooning), o backing permanece fixo nos valores iniciais (VM1=4, VM2=6, VM3=4 GB, total 14 GB, `H = 0`). A não atendida aparece nos ciclos 1 (1 GB) e 3 (1 GB), totalizando 2 GB não atendidos.
 
 ### 4.3 Comparação com baseline
 
 | Métrica | Ballooning | Baseline | Delta (ballooning − baseline) |
 |---|---:|---:|---:|
 | Demanda total (3 ciclos) | 32 GB | 32 GB | — |
-| Demanda atendida | 32 GB | 29 GB | — |
-| Demanda não atendida | 0 GB | 3 GB | redução 3,0 GB |
-| Taxa ponderada | 100% | 90,625% | +9,375 pp |
+| Demanda atendida | 32 GB | 30 GB | — |
+| Demanda não atendida | 0 GB | 2 GB | redução 2,0 GB |
+| Taxa ponderada | 100% | 93,75% | +6,25 pp |
 | Último ciclo (taxa) | 100% | 90% | — |
-| Pico de não atendida | 0 GB | 2 GB | — |
+| Pico de não atendida | 0 GB | 1 GB | — |
 | Operações de inflação | 3 (3 GB) | 0 | +3 |
 | Operações de deflação | 1 (1 GB) | 0 | +1 |
 | Operações de alocação | 2 (2 GB) | 0 | +2 |
@@ -210,13 +210,13 @@ Este é o cenário de limite físico. Mesmo esgotando todo o superávit recuper�
 | basic | ballooning | 3 | 30 GB | 30 GB | 0 GB | 100% | 100% | 0 GB | 1 GB |
 | basic | baseline | 3 | 30 GB | 27 GB | 3 GB | 90% | 90% | 1 GB | 0 GB |
 | dynamic | ballooning | 3 | 32 GB | 32 GB | 0 GB | 100% | 100% | 0 GB | 2 GB |
-| dynamic | baseline | 3 | 32 GB | 29 GB | 3 GB | 90,625% | 90% | 2 GB | 0 GB |
+| dynamic | baseline | 3 | 32 GB | 30 GB | 2 GB | 93,75% | 90% | 1 GB | 0 GB |
 | overload | ballooning | 5 | 90 GB | 70 GB | 20 GB | 77,78% | 77,78% | 4 GB | 0 GB |
 | overload | baseline | 5 | 90 GB | 70 GB | 20 GB | 77,78% | 77,78% | 4 GB | 0 GB |
 
 ## 7. Conclusões gerais
 
-1. **O balonamento elimina a não atendida quando há superávit recuperável físico.** Nos cenários `basic` e `dynamic`, a demanda não atendida cai para 0 GB com ballooning (reduções de 3,0 GB e 3,0 GB em relação ao baseline).
+1. **O balonamento elimina a não atendida quando há superávit recuperável físico.** Nos cenários `basic` e `dynamic`, a demanda não atendida cai para 0 GB com ballooning (reduções de 3,0 GB e 2,0 GB em relação ao baseline).
 2. **O balonamento não cria memória física.** No cenário `overload`, onde `soma(D_i) > BACKING_MAX`, ambos os modos atendem apenas 70 GB de 90 GB (77,78%) e o delta é zero.
 3. **Estoque atual ≠ volume acumulado.** No `dynamic`, foram inflados 3 GB ao longo do experimento e desinflados 1 GB, de modo que o estoque final do balão é de 2 GB (conferido em `last_cycle.total_reclaimed_gb` e nos CSVs).
 4. **Todos os invariantes físicos são preservados** em todos os ciclos de todos os cenários (`soma(B_i) <= 14 GB`, `H >= 0`, `B_i + L_i <= C_i`).
