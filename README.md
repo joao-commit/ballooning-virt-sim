@@ -122,10 +122,10 @@ Os 60 testes cobrem: criação e limites de VM, inflação/deflação do balão,
 
 Em todo instante da simulação, para cada VM `i` e para o host:
 
-1. `0 <= B_i <= C_i` (backing entre 0 e configurado).
-2. `0 <= L_i` e `B_i + L_i <= C_i` (balão dentro do configurado).
-3. `soma(B_i) <= BACKING_MAX = RAM_TOTAL - RESERVA_HOST` (limite físico do host).
-4. `H = BACKING_MAX - soma(B_i) >= 0` (memória livre do host não negativa).
+1. `0 <= B_i <= C_i` (backing entre 0 e configurado)
+2. `0 <= L_i` e `B_i + L_i <= C_i` (balão dentro do configurado)
+3. `soma(B_i) <= BACKING_MAX = RAM_TOTAL - RESERVA_HOST` (limite físico do host)
+4. `H = BACKING_MAX - soma(B_i) >= 0` (memória livre do host não negativa)
 
 ## Percentuais de atendimento: último ciclo vs. agregado do experimento
 
