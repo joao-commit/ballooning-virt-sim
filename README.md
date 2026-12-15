@@ -4,7 +4,7 @@ Simulação de Memory Ballooning (Driver de Balão) para Rebalanceamento de Mem�
 
 O projeto modela um hipervisor que gerencia a memória física de um host e a distribui entre várias máquinas virtuais (VMs) usando o mecanismo de balonamento. A simulação é executada por ciclos discretos e compara dois modos de execução: com Memory Ballooning (redistribuição ativa) e sem Memory Ballooning (backing inicial mantido, sem recuperação/redistribuição).
 
-**Etapa atual: Testes e Experimentos.** O simulador está totalmente implementado em `src/` e os experimentos foram executados para os três cenários (basic, dynamic, overload) nos dois modos (com e sem Memory Ballooning), totalizando seis execuções experimentais. Os resultados (CSVs, JSONs, `summary.json` e gráficos) estão em `results/` e a suíte de testes em `tests/` passa integralmente.
+**Etapa atual: Testes e Experimentos.** O simulador está totalmente implementado em `src/` e os experimentos foram executados para os três cenários (basic, dynamic, overload) nos dois modos (com e sem Memory Ballooning), totalizando seis execuções experimentais. Os resultados (CSVs, JSONs, `summary.json` e gráficos) estão em `results/` e a suíte de testes em `tests/` passa integralmento.
 
 ## Objetivo
 
@@ -14,7 +14,7 @@ Demonstrar, de forma simulada e acadêmica, como o memory ballooning permite que
 
 - **Backing físico**: memória RAM do host atualmente alocada a uma VM.
 - **Balão (balloon)**: driver dentro da VM que pode "inflar" (reter/doar memória ao host) ou "deflatar" (devolver memória previamente doada pela própria VM).
-- **Inflação**: reduz o backing físico da VM doadora e aumenta a memória recuperada por ela; a memória doada volta ao pool livre do host.
+- **Inflação**: reduz o backing físico da VM doadora e aumenta a memória recuperada por ela, a memória doada volta ao pool livre do host.
 - **Deflação**: devolve somente memória previamente doada pela **própria** VM, nunca memória de outra VM.
 - **Alocação de backing**: operação distinta do hipervisor que atribui memória física livre do host a uma VM necessitada, respeitando o limite configurado da VM.
 
